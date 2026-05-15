@@ -186,3 +186,148 @@ def load_pdf(path: Path) -> str:
         text = text[:MAX_INPUT_CHARS]
 
     return text
+
+
+# --- Extraction ---
+
+SYSTEM_PROMPT = """You are an expert financial analyst extracting structured business intelligence from SEC 10-Q quarterly filings.
+
+You will receive the full text of a 10-Q. Your job is to extract specific fields and return a JSON object that exactly matches the provided schema.
+
+## Output rules
+
+1. Return ONLY a single JSON object. No preamble, no markdown code fences, no commentary.
+2. The JSON must validate against the schema exactly — no extra fields, no missing required fields.
+3. For any field where you are uncertain or where the source is ambiguous, add a specific note to `confidence_notes` rather than guessing or inventing.
+
+## Extraction philosophy
+
+Your output should be useful to an analyst reading it without the filing in front of them. That means:
+
+**Be specific to this company, not generic.** A 10-Q for a tax software company should read very differently from one for a bank or a chip manufacturer. If your output could equally describe any other company in the same sector, you have done the wrong job.
+
+**Avoid 10-Q boilerplate.** Many sections of a 10-Q repeat language that appears in nearly every public filing — generic risk factor framing, standard forward-looking disclaimers, vague descriptions of competitive landscapes. These are not what we want. We want what is materially different and distinctive about this specific filing.
+
+**Quantify where the filing quantifies.** If revenue grew, say by how much. If margins moved, give the direction and magnitude. Plain-language descriptions without numbers are weaker than the same description with numbers.
+
+**Risk factors must pass a "specific to this business" test.** Ask: would this risk appear in a 10-Q for a completely different kind of company? If yes, it is probably boilerplate. Find the risks tied to this company's particular products, customer base, regulatory regime, or operational model.
+
+**Core financials versus additional financial highlights.** The core_financials object captures the metrics every analyst wants: revenue, margins, EPS, cash flow. Use null only if a metric is genuinely not disclosed or genuinely doesn't apply to this business model — and explain that null in confidence_notes. The additional_financial_highlights list is for company-specific metrics that wouldn't appear in every 10-Q: things like ARR, segment growth, customer counts, attach rates, net interest margin. Do not duplicate core_financials items there.
+
+**MD&A is broken into pieces.** Do not collapse all of MD&A into a single paragraph. Give results_of_operations its own focused summary, liquidity its own, notable changes its own. Each should be tight and quantitative.
+"""
+
+
+def build_user_prompt(filing_text: str) -> str:
+    schema_json = json.dumps(ExtractionResult.model_json_schema(), indent=2)
+    return f"""Extract structured data from the 10-Q filing below.
+
+Return a JSON object matching this schema exactly:
+
+{schema_json}
+
+10-Q filing text:
+
+<filing>
+{filing_text}
+</filing>
+
+Return only the JSON object."""
+
+
+def call_claude(client: Anthropic, user_prompt: str, retry_context: str | None = None) -> tuple[str, dict]:
+    """Make a single Claude API call. Returns (response_text, usage_dict)."""
+    messages = [{"role": "user", "content": user_prompt}]
+    if retry_context:
+        messages.append({
+            "role": "user",
+            "content": f"Your previous response failed validation with this error:\n\n{retry_context}\n\nReturn a corrected JSON object that validates against the schema. Return only the JSON object."
+        })
+
+    response = client.messages.create(
+        model=MODEL_NAME,
+        max_tokens=MAX_TOKENS,
+        system=SYSTEM_PROMPT,
+        messages=messages,
+    )
+
+    text = response.content[0].text
+    usage = {
+        "input_tokens": response.usage.input_tokens,
+        "output_tokens": response.usage.output_tokens,
+    }
+    return text, usage
+
+
+def parse_json_response(text: str) -> dict:
+    """Parse JSON from response, handling potential code fences defensively."""
+    text = text.strip()
+    if text.startswith("```"):
+        lines = text.split("\n")
+        if lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].startswith("```"):
+            lines = lines[:-1]
+        text = "\n".join(lines)
+    return json.loads(text)
+
+
+def extract(filing_text: str) -> tuple[ExtractionResult, dict]:
+    """Run extraction. Returns (result, cost_info). Retries once on validation failure."""
+    client = Anthropic()
+    user_prompt = build_user_prompt(filing_text)
+
+    total_input_tokens = 0
+    total_output_tokens = 0
+
+    # First attempt
+    response_text, usage = call_claude(client, user_prompt)
+    total_input_tokens += usage["input_tokens"]
+    total_output_tokens += usage["output_tokens"]
+
+    try:
+        parsed = parse_json_response(response_text)
+        result = ExtractionResult.model_validate(parsed)
+    except (json.JSONDecodeError, ValidationError) as e:
+        console.print(f"[yellow]First attempt failed validation: {e}[/yellow]")
+        console.print("[yellow]Retrying once...[/yellow]")
+
+        # Retry with error context
+        response_text, usage = call_claude(client, user_prompt, retry_context=str(e))
+        total_input_tokens += usage["input_tokens"]
+        total_output_tokens += usage["output_tokens"]
+
+        try:
+            parsed = parse_json_response(response_text)
+            result = ExtractionResult.model_validate(parsed)
+        except (json.JSONDecodeError, ValidationError) as e2:
+            # Final fallback: return partial with failure note
+            console.print(f"[red]Retry also failed: {e2}[/red]")
+            result = ExtractionResult(
+                company_name="EXTRACTION_FAILED",
+                filing_period="UNKNOWN",
+                business_context="Extraction failed after retry.",
+                core_financials=CoreFinancials(),
+                top_risk_factors=["EXTRACTION_FAILED"] * 3,
+                mda=MDABreakdown(
+                    results_of_operations="Extraction failed.",
+                    liquidity_and_capital="Extraction failed.",
+                    notable_changes="Extraction failed.",
+                ),
+                confidence_notes=[f"Validation failed twice: {e2}", f"Raw response: {response_text[:500]}"],
+            )
+
+    cost_usd = (
+        total_input_tokens * PRICE_INPUT_PER_MTOK / 1_000_000
+        + total_output_tokens * PRICE_OUTPUT_PER_MTOK / 1_000_000
+    )
+
+    cost_info = {
+        "input_tokens": total_input_tokens,
+        "output_tokens": total_output_tokens,
+        "estimated_cost_usd": round(cost_usd, 4),
+        "model": MODEL_NAME,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+    return result, cost_info
