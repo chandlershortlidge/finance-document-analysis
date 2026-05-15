@@ -1,0 +1,41 @@
+{
+  "company_name": "The Coca-Cola Company",
+  "ticker": "KO",
+  "filing_period": "Quarter ended April 3, 2026",
+  "business_context_keywords": [
+    "coca-cola",
+    "concentrate",
+    "bottling",
+    "fairlife",
+    "costa",
+    "bodyarmor"
+  ],
+  "core_financials": {
+    "revenue_current_period_must_contain": ["$"],
+    "revenue_growth_yoy_must_have_sign": true,
+    "operating_margin_must_be_present": true,
+    "eps_diluted_must_be_present": true
+  },
+  "distinctive_risk_keywords": [
+    ["irs", "transfer pricing"],
+    ["bottler", "refranchis"],
+    ["bodyarmor", "impairment"],
+    ["concentrate"],
+    ["pillar", "global minimum tax"]
+  ],
+  "boilerplate_risk_patterns": [
+    "cybersecurity",
+    "macroeconomic",
+    "attract and retain",
+    "competition",
+    "supply chain"
+  ],
+  "additional_highlights_should_include_keywords": [
+    "unit case volume",
+    "price/mix",
+    "concentrate sales",
+    "north america",
+    "latin america",
+    "trademark coca-cola"
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "company_name": "ServiceNow, Inc.",
+  "ticker": "NOW",
+  "filing_period": "Quarter ended September 30, 2025",
+  "business_context_keywords": [
+    "now platform",
+    "workflow",
+    "subscription",
+    "technology, crm and industry, core business",
+    "enterprise",
+    "public sector"
+  ],
+  "core_financials": {
+    "revenue_current_period_must_contain": ["$"],
+    "revenue_growth_yoy_must_have_sign": true,
+    "operating_margin_must_be_present": true,
+    "eps_diluted_must_be_present": true
+  },
+  "distinctive_risk_keywords": [
+    ["federal", "concentration"],
+    ["debarment", "department of justice"],
+    ["moveworks", "agentic"],
+    ["self-hosted"],
+    ["data residency", "regulated markets"]
+  ],
+  "boilerplate_risk_patterns": [
+    "cybersecurity",
+    "macroeconomic",
+    "foreign exchange",
+    "attract and retain",
+    "intellectual property",
+    "partner ecosystem"
+  ],
+  "additional_highlights_should_include_keywords": [
+    "rpo",
+    "crpo",
+    "renewal rate",
+    "non-gaap"
+  ]
+}

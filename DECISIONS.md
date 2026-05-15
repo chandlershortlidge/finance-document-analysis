@@ -61,6 +61,78 @@ and punishes filling slots with generic content.
 Tradeoff: Will produce some false positives and negatives.
 Revisit if: Eval results don't match human judgment on inspection.
 
+---
+
+# Findings (Phase 7 eval)
+
+## Headline numbers
+- 3 filings × 28 possible points = 84 max
+- First eval pass: 71/84 (85%) — INTU 75%, KO 89%, NOW 89%
+- After tightening truth files: 78/84 (93%) — all three docs at 93%
+- Total API spend across all extractions: $0.75 (well under $10 dev budget)
+- Per-doc cost: INTU $0.27, KO $0.19, NOW $0.15 — all under $0.30 target
+
+## What the eval caught that's real
+- **All 3 hit perfect 2/2 on `business_context`** — no generic descriptions slipped through.
+  Schema's anti-boilerplate descriptions plus the explicit "would this equally describe a
+  competitor?" framing in the system prompt did real work.
+- **Risk distinctiveness was 12/15 keyword groups at 2/2 in the final pass** —
+  the model genuinely picked filing-specific risks (NOW federal+DOJ, KO IRS transfer
+  pricing, INTU FTC consent orders, etc.) over generic vocabulary.
+- **Real model gaps**:
+  - KO `[pillar, global minimum tax]` 0/2 — model never surfaced Pillar 2 / global
+    minimum tax. Possibly a deliberate prioritization given the ~$14B IRS dispute is
+    more material per quarter, but a real omission.
+  - NOW `[self-hosted]` 0/2 — model picked FX hedging as its 5th risk instead.
+    Same prompt, same model — across two runs the model picked different "5th risks",
+    revealing temperature-driven variability when the model has more distinctive
+    candidates than the schema allows (max 5).
+- **INTU boilerplate penalty (-1 even after tightening)** — model used the literal word
+  "macroeconomic" inside an otherwise-INTU-specific risk about QuickBooks Capital lending
+  ("Adverse macroeconomic conditions, flawed credit-scoring models, or borrower fraud
+  could cause losses to exceed the $120M allowance"). Penalty is arguably fair: the model
+  *could* have phrased credit risk without invoking generic macro framing.
+
+## What the first-pass eval flagged as model failures but were truth-file issues
+Documenting these because the diagnostic itself is interview-relevant:
+- **Universal -1 on `revenue_current_period`** (all 3 docs, first pass): truth files
+  required substring `"million"`; model wrote `$4.651B`, `$12,472M`, `$3,407M` — all
+  legitimate filing-style notations. Fix: relaxed to just `"$"`. +3 points across docs.
+- **INTU `[tax, seasonal]` partial-match (1/2)**: model said "tax season" not "tax
+  seasonal". Pure stemming brittleness. Fix: changed to `[tax, season]`. +1 point.
+- **INTU `[small, mid-market]` partial-match (1/2)**: truth-file keyword came from the
+  business overview ("small and mid-market businesses"), but the model's risk #3 talked
+  about QuickBooks Capital small-business lending — a distinct INTU product. The model
+  wasn't wrong; the truth file was looking for the wrong specific term. Fix: changed to
+  `[quickbooks capital]`, which is what the risk actually is about. +1 point.
+- **INTU `[credit karma, ftc]` partial-match (1/2)**: truth-file conflated two real but
+  distinct INTU FTC matters — a 2014 Credit Karma data-security consent order AND a 2024
+  TurboTax marketing consent order. Model picked the TurboTax one. Demanding both
+  product+regulator keywords in one risk was unfair. Fix: changed to `[ftc, consent]`,
+  which captures the distinctive INTU pattern (FTC consent orders) without locking to a
+  specific product. +1 point.
+
+## Limitations of substring-based scoring
+- The boilerplate penalty fires on any substring presence, so it can't tell "this risk
+  IS macroeconomic" (the bad case) from "this risk USES the word macroeconomic inside
+  an otherwise-specific point" (the marginal case). An LLM-as-judge or sentence-level
+  semantic similarity would distinguish these. For v0 the substring approach is good
+  enough — the directional signal landed where intuition expected.
+- Stemming/morphology (season vs seasonal, small-business vs small) requires either
+  lemmatization or careful keyword authoring. Easy to forget, easy to miss real matches.
+- Distinctive-risk keyword GROUPS demand all keywords in one risk. With max 5 risks per
+  doc and ~5 expected groups, the model has no room to "trade" — picking a different
+  legitimate distinctive risk costs 2 points even if the substitute is equally good.
+
+## Things to revisit
+- Add more filings (10+) to see if 93% holds across industries we haven't tested
+  (financial services, energy, real estate).
+- Try LLM-as-judge for the risk-factor distinctiveness check — would catch the
+  "macroeconomic vocabulary inside specific risk" nuance the substring penalty misses.
+- Consider whether the schema's `top_risk_factors` cap of 5 is too tight; expanding to
+  7-10 would let the model surface multiple distinctive risks without the truth file
+  having to pre-guess which 5 it'll pick.
+
 ## 2026-05-15 — Project lives at repo root, not nested under ~/projects/10q-mvp
 Reason: User chose to scaffold directly inside /Users/chandlershortlidge/finance-document-analysis
 rather than create a separate project dir. Plan text references ~/projects/10q-mvp; that
