@@ -331,3 +331,248 @@ def extract(filing_text: str) -> tuple[ExtractionResult, dict]:
     }
 
     return result, cost_info
+
+
+# --- CLI ---
+
+def get_doc_id(pdf_path: Path) -> str:
+    """Derive a document id from the filename, e.g., AAPL_Q3_2025."""
+    return pdf_path.stem
+
+
+def run_extract_one(pdf_path: Path) -> None:
+    console.print(f"\n[bold]Extracting:[/bold] {pdf_path.name}")
+
+    text = load_pdf(pdf_path)
+    console.print(f"  Loaded {len(text):,} chars")
+
+    result, cost_info = extract(text)
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    doc_id = get_doc_id(pdf_path)
+    result_path = OUTPUT_DIR / f"{doc_id}_result.json"
+    cost_path = OUTPUT_DIR / f"{doc_id}_cost.json"
+
+    result_path.write_text(json.dumps(result.model_dump(), indent=2))
+    cost_path.write_text(json.dumps(cost_info, indent=2))
+
+    console.print(Panel.fit(
+        f"[green]Company:[/green] {result.company_name}\n"
+        f"[green]Period:[/green] {result.filing_period}\n"
+        f"[green]Context:[/green] {result.business_context[:120]}...\n"
+        f"[green]Risks:[/green] {len(result.top_risk_factors)} extracted\n"
+        f"[green]Confidence notes:[/green] {len(result.confidence_notes)}\n"
+        f"[green]Cost:[/green] ${cost_info['estimated_cost_usd']:.4f} "
+        f"({cost_info['input_tokens']:,} in / {cost_info['output_tokens']:,} out)",
+        title=doc_id,
+    ))
+
+
+def run_extract_all() -> None:
+    pdfs = sorted(RAW_DIR.glob("*.pdf"))
+    if not pdfs:
+        console.print("[red]No PDFs found in data/raw/[/red]")
+        sys.exit(1)
+    for pdf in pdfs:
+        run_extract_one(pdf)
+
+
+def score_document(doc_id: str, truth: dict, result: dict) -> tuple[int, int]:
+    """Score a single document on a 0/1/2 rubric per field.
+
+    Mirrors the LangSmith correctness rubric pattern from the capstone, but
+    adds checks for distinctiveness (business_context keywords) and boilerplate
+    penalties (risk factors flagged as generic)."""
+    console.print(f"\n[bold]Scoring {doc_id}[/bold]")
+    table = Table()
+    table.add_column("Check")
+    table.add_column("Score")
+    table.add_column("Notes")
+
+    score = 0
+    possible = 0
+
+    # 1. Identity fields
+    for field in ["company_name", "ticker", "filing_period"]:
+        if field not in truth:
+            continue
+        possible += 2
+        truth_val = (truth[field] or "").strip().lower()
+        result_val = (result.get(field) or "").strip().lower()
+        if not truth_val:
+            continue
+        if truth_val == result_val:
+            field_score = 2
+            note = "exact match"
+        elif truth_val in result_val or result_val in truth_val:
+            field_score = 1
+            note = "partial match"
+        else:
+            field_score = 0
+            note = f"expected '{truth_val}', got '{result_val}'"
+        score += field_score
+        table.add_row(field, str(field_score), note)
+
+    # 2. Business context — must reference company-specific keywords
+    if "business_context_keywords" in truth:
+        possible += 2
+        context_text = (result.get("business_context") or "").lower()
+        matched = [kw for kw in truth["business_context_keywords"] if kw.lower() in context_text]
+        if len(matched) >= 2:
+            ctx_score = 2
+            note = f"matched {len(matched)} keywords: {matched}"
+        elif len(matched) == 1:
+            ctx_score = 1
+            note = f"matched 1 keyword: {matched}"
+        else:
+            ctx_score = 0
+            note = f"matched 0 keywords from {truth['business_context_keywords']}"
+        score += ctx_score
+        table.add_row("business_context", str(ctx_score), note)
+
+    # 3. Core financials presence
+    core = result.get("core_financials") or {}
+    cf_truth = truth.get("core_financials", {})
+    for key, requirement in cf_truth.items():
+        if key.endswith("_must_be_present"):
+            field = key.removesuffix("_must_be_present")
+            possible += 2
+            val = core.get(field)
+            if val:
+                cf_score = 2
+                note = f"present: {val}"
+            else:
+                cf_score = 0
+                note = "missing"
+            score += cf_score
+            table.add_row(f"core.{field}", str(cf_score), note)
+        elif key.endswith("_must_contain"):
+            field = key.removesuffix("_must_contain")
+            possible += 2
+            val = (core.get(field) or "").lower()
+            required = [r.lower() for r in requirement]
+            matched = [r for r in required if r in val]
+            if len(matched) == len(required):
+                cf_score = 2
+            elif matched:
+                cf_score = 1
+            else:
+                cf_score = 0
+            score += cf_score
+            table.add_row(f"core.{field}", str(cf_score), f"matched {matched}/{required}")
+        elif key.endswith("_must_have_sign"):
+            field = key.removesuffix("_must_have_sign")
+            possible += 2
+            val = (core.get(field) or "")
+            has_sign = "+" in val or "-" in val or "increase" in val.lower() or "decrease" in val.lower()
+            cf_score = 2 if has_sign else 0
+            score += cf_score
+            table.add_row(f"core.{field}", str(cf_score), f"signed direction: {has_sign}")
+
+    # 4. Distinctive risk factors
+    if "distinctive_risk_keywords" in truth:
+        risks = [r.lower() for r in result.get("top_risk_factors", [])]
+        for keyword_group in truth["distinctive_risk_keywords"]:
+            possible += 2
+            group_lower = [k.lower() for k in keyword_group]
+            best = 0
+            for risk in risks:
+                matches = sum(1 for k in group_lower if k in risk)
+                if matches == len(group_lower):
+                    best = 2
+                    break
+                elif matches >= 1:
+                    best = max(best, 1)
+            score += best
+            table.add_row(f"risk_distinct[{'+'.join(keyword_group)}]", str(best), "")
+
+    # 5. Boilerplate penalty
+    if "boilerplate_risk_patterns" in truth:
+        risks = [r.lower() for r in result.get("top_risk_factors", [])]
+        boilerplate_hits = 0
+        for pattern in truth["boilerplate_risk_patterns"]:
+            for risk in risks:
+                if pattern.lower() in risk:
+                    boilerplate_hits += 1
+                    break
+        # penalty: lose 1 point per boilerplate hit, up to 3 points
+        penalty = min(boilerplate_hits, 3)
+        if penalty > 0:
+            score -= penalty
+            table.add_row("[red]boilerplate_penalty[/red]", f"-{penalty}", f"{boilerplate_hits} boilerplate risks detected")
+
+    # 6. Additional highlights specificity
+    if "additional_highlights_should_include_keywords" in truth:
+        possible += 2
+        highlights_text = " ".join(result.get("additional_financial_highlights", [])).lower()
+        matched = [kw for kw in truth["additional_highlights_should_include_keywords"] if kw.lower() in highlights_text]
+        if matched:
+            hl_score = 2 if len(matched) >= 2 else 1
+        else:
+            hl_score = 0
+        score += hl_score
+        table.add_row("additional_highlights", str(hl_score), f"matched: {matched}")
+
+    console.print(table)
+    return score, possible
+
+
+def run_eval() -> None:
+    """Compare extraction outputs to ground truth and print a scored report."""
+    truth_files = sorted(EVAL_DIR.glob("*_truth.json"))
+    if not truth_files:
+        console.print("[red]No truth files found in data/eval/[/red]")
+        sys.exit(1)
+
+    total_score = 0
+    total_possible = 0
+
+    summary_table = Table(title="Eval Summary")
+    summary_table.add_column("Document")
+    summary_table.add_column("Score")
+    summary_table.add_column("Pct")
+
+    for truth_path in truth_files:
+        doc_id = truth_path.stem.replace("_truth", "")
+        result_path = OUTPUT_DIR / f"{doc_id}_result.json"
+        if not result_path.exists():
+            console.print(f"[yellow]Skipping {doc_id}: no result found[/yellow]")
+            continue
+
+        truth = json.loads(truth_path.read_text())
+        result = json.loads(result_path.read_text())
+
+        doc_score, doc_possible = score_document(doc_id, truth, result)
+        total_score += doc_score
+        total_possible += doc_possible
+
+        pct = (doc_score / doc_possible * 100) if doc_possible else 0
+        summary_table.add_row(doc_id, f"{doc_score}/{doc_possible}", f"{pct:.0f}%")
+
+    console.print(summary_table)
+    overall_pct = (total_score / total_possible * 100) if total_possible else 0
+    console.print(f"\n[bold]Overall: {total_score}/{total_possible} ({overall_pct:.0f}%)[/bold]")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="10-Q extraction MVP")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    extract_one = sub.add_parser("extract", help="Extract a single PDF")
+    extract_one.add_argument("pdf_path", type=Path)
+
+    sub.add_parser("extract-all", help="Extract all PDFs in data/raw/")
+    sub.add_parser("eval", help="Run eval against ground truth files")
+
+    args = parser.parse_args()
+
+    if args.command == "extract":
+        run_extract_one(args.pdf_path)
+    elif args.command == "extract-all":
+        run_extract_all()
+    elif args.command == "eval":
+        run_eval()
+
+
+if __name__ == "__main__":
+    main()
