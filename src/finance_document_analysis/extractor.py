@@ -162,3 +162,27 @@ class ExtractionResult(BaseModel):
             "or nulls in core_financials that need explanation. Be specific: name the field and the reason."
         )
     )
+
+
+# --- PDF loading ---
+
+def load_pdf(path: Path) -> str:
+    """Extract plain text from a PDF using pypdf. Truncate if very long."""
+    reader = PdfReader(str(path))
+    pages = []
+    for page in reader.pages:
+        try:
+            pages.append(page.extract_text() or "")
+        except Exception as e:
+            console.print(f"[yellow]Warning: failed to extract page: {e}[/yellow]")
+            pages.append("")
+
+    text = "\n\n".join(pages)
+
+    if len(text) > MAX_INPUT_CHARS:
+        console.print(
+            f"[yellow]Document is {len(text):,} chars; truncating to {MAX_INPUT_CHARS:,}[/yellow]"
+        )
+        text = text[:MAX_INPUT_CHARS]
+
+    return text
