@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 import argparse
 from pathlib import Path
 from datetime import datetime, timezone
@@ -28,6 +29,10 @@ MAX_INPUT_CHARS = 300_000  # ~75k tokens, generous but bounded
 RAW_DIR = Path("data/raw")
 OUTPUT_DIR = Path("data/outputs")
 EVAL_DIR = Path("data/eval")
+
+# Sleep between consecutive extract calls so a single 50-80k-token filing
+# doesn't push the rolling 30k-tokens/min ITPM limit on the next call.
+RATE_LIMIT_COOLDOWN_S = 75
 
 # Pricing (USD per million tokens) — verify against current Anthropic pricing
 PRICE_INPUT_PER_MTOK = 3.00
@@ -373,7 +378,23 @@ def run_extract_all() -> None:
     if not pdfs:
         console.print("[red]No PDFs found in data/raw/[/red]")
         sys.exit(1)
+
+    pending = []
     for pdf in pdfs:
+        result_path = OUTPUT_DIR / f"{get_doc_id(pdf)}_result.json"
+        if result_path.exists():
+            console.print(f"[dim]Skip {pdf.name}: result already exists at {result_path}[/dim]")
+        else:
+            pending.append(pdf)
+
+    if not pending:
+        console.print("[yellow]All PDFs already extracted. Delete files in data/outputs/ to re-run.[/yellow]")
+        return
+
+    for i, pdf in enumerate(pending):
+        if i > 0:
+            console.print(f"[dim]Sleeping {RATE_LIMIT_COOLDOWN_S}s to respect ITPM rate limit...[/dim]")
+            time.sleep(RATE_LIMIT_COOLDOWN_S)
         run_extract_one(pdf)
 
 
