@@ -76,11 +76,16 @@ the same cost.
 Tradeoff: None at the moment. If 4.6 is later deprecated, bump to the then-current Sonnet.
 Revisit if: Cost or quality differs materially from expectations, or a newer Sonnet ships.
 
-## 2026-05-15 — uv init --package created src/finance_document_analysis/, plan expects src/extractor.py
-Reason: `uv init --package` produces a packaged src layout (src/<pkg>/__init__.py), but
-the plan's CLI invocation is `python -m src.extractor`, which expects a flat
-src/__init__.py + src/extractor.py layout. Will resolve in Phase 2 by placing
-extractor.py at src/extractor.py and adding src/__init__.py; the auto-generated
-src/finance_document_analysis/ dir will be removed if unused.
-Tradeoff: Diverges slightly from the default uv package layout.
-Revisit if: Switching to a published-package distribution model.
+## 2026-05-15 — Use uv's package layout, not plan's flat src/ layout
+Reason: `uv init --package` created src/finance_document_analysis/ with a working
+build-system + script entry. Fighting that to match the plan's `python -m src.extractor`
+would mean removing pyproject.toml's [build-system] block — more friction than value
+for an MVP. Placed extractor.py at src/finance_document_analysis/extractor.py and
+re-pointed [project.scripts] from the placeholder `:main` to `extractor:main` so the
+project still installs cleanly.
+Tradeoff: CLI invocation differs from plan text. Plan says
+`uv run python -m src.extractor extract <pdf>`; reality is
+`uv run python -m finance_document_analysis.extractor extract <pdf>` or simply
+`uv run extract <pdf>` via the script entry.
+Revisit if: Switching to a non-package single-file layout (would also require dropping
+the build-system).
