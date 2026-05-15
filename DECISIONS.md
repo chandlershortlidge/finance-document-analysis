@@ -69,6 +69,13 @@ Tradeoff: Project name in pyproject.toml is `finance-document-analysis` (derived
 not `10q-mvp`.
 Revisit if: This dir is later repurposed for additional finance experiments.
 
+## 2026-05-15 — Use claude-sonnet-4-6 instead of plan's claude-sonnet-4-5
+Reason: Plan was written against Sonnet 4.5; current generation is 4.6. Pricing constants
+in the plan ($3/$15 per Mtok) still match Sonnet 4.6. Better extraction quality at
+the same cost.
+Tradeoff: None at the moment. If 4.6 is later deprecated, bump to the then-current Sonnet.
+Revisit if: Cost or quality differs materially from expectations, or a newer Sonnet ships.
+
 ## 2026-05-15 — uv init --package created src/finance_document_analysis/, plan expects src/extractor.py
 Reason: `uv init --package` produces a packaged src layout (src/<pkg>/__init__.py), but
 the plan's CLI invocation is `python -m src.extractor`, which expects a flat
