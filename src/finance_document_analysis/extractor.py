@@ -489,6 +489,45 @@ def run_eval() -> None:
     console.print(f"\n[bold]Overall: {total_score}/{total_possible} ({overall_pct:.0f}%)[/bold]")
 
 
+def export_to_csv(output_dir: Path = OUTPUT_DIR) -> Path | None:
+    """Read all *_result.json files in output_dir and write a single CSV.
+
+    One row per filing, columns in display order (identity left, financials right,
+    bio last). business_segments joined as a semicolon-separated string."""
+    import csv as csv_module
+
+    rows = []
+    for result_path in sorted(output_dir.glob("*_result.json")):
+        data = json.loads(result_path.read_text())
+        segments = data.get("business_segments") or []
+        data["business_segments"] = "; ".join(segments)
+        rows.append(data)
+
+    if not rows:
+        console.print("[red]No result files found to export[/red]")
+        return None
+
+    columns = [
+        "company_name", "ticker", "document_type", "filing_period", "filing_date",
+        "company_address", "company_phone", "tax_id", "state_of_incorporation",
+        "business_segments",
+        "revenue_current_quarter", "revenue_prior_year_quarter",
+        "revenue_ytd_current", "revenue_ytd_prior", "revenue_growth_yoy",
+        "company_in_database",
+        "company_bio",
+    ]
+
+    csv_path = output_dir / "extractions.csv"
+    with open(csv_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv_module.DictWriter(f, fieldnames=columns, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
+
+    console.print(f"[green]Wrote {len(rows)} rows to {csv_path}[/green]")
+    return csv_path
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="10-Q extraction MVP")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -498,6 +537,7 @@ def main() -> None:
 
     sub.add_parser("extract-all", help="Extract all PDFs in data/raw/")
     sub.add_parser("eval", help="Run eval against ground truth files")
+    sub.add_parser("export-csv", help="Export all extractions to a single CSV")
 
     args = parser.parse_args()
 
@@ -507,6 +547,8 @@ def main() -> None:
         run_extract_all()
     elif args.command == "eval":
         run_eval()
+    elif args.command == "export-csv":
+        export_to_csv()
 
 
 if __name__ == "__main__":
