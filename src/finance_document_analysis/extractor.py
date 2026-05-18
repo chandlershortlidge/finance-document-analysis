@@ -151,31 +151,30 @@ def load_pdf(path: Path) -> str:
 
 # --- Extraction ---
 
-SYSTEM_PROMPT = """You are an expert financial analyst extracting structured business intelligence from SEC 10-Q quarterly filings.
+SYSTEM_PROMPT = """You are an extraction system that converts SEC 10-Q quarterly filings into structured records suitable for a business document database.
 
-You will receive the full text of a 10-Q. Your job is to extract specific fields and return a JSON object that exactly matches the provided schema.
+You will receive the full text of a 10-Q. Return a single JSON object matching the provided schema exactly. No preamble, no markdown code fences, no commentary.
 
-## Output rules
+## Field guidance
 
-1. Return ONLY a single JSON object. No preamble, no markdown code fences, no commentary.
-2. The JSON must validate against the schema exactly — no extra fields, no missing required fields.
-3. For any field where you are uncertain or where the source is ambiguous, add a specific note to `confidence_notes` rather than guessing or inventing.
+**Identity and contact fields** are on the cover page (typically pages 1-2). Extract these directly without paraphrasing. Use null only when a field is genuinely missing or illegible.
 
-## Extraction philosophy
+**document_type** comes from the filing header — typically 'Form 10-Q'.
 
-Your output should be useful to an analyst reading it without the filing in front of them. That means:
+**business_segments** is the list of named operating segments. Take the names verbatim from the segment information section. Do not invent segments or merge related ones. Empty list if the company reports as a single segment.
 
-**Be specific to this company, not generic.** A 10-Q for a tax software company should read very differently from one for a bank or a chip manufacturer. If your output could equally describe any other company in the same sector, you have done the wrong job.
+**Revenue fields** require finding the income statement, which presents current quarter, prior-year quarter, current YTD, and prior YTD as columns. Extract all four. Use the same units the filing uses (M for millions, B for billions). For revenue_growth_yoy, extract the percentage if the filing states it explicitly (typically in MD&A); do not calculate it from the dollar amounts.
 
-**Avoid 10-Q boilerplate.** Many sections of a 10-Q repeat language that appears in nearly every public filing — generic risk factor framing, standard forward-looking disclaimers, vague descriptions of competitive landscapes. These are not what we want. We want what is materially different and distinctive about this specific filing.
+**company_bio** is a 150-250 word description of the company written for a reader unfamiliar with it. Use the filing's business description and MD&A as your sources. Be specific to this company — what they actually do, how they make money, who their customers are. Avoid generic phrases like 'leading provider' or 'innovative technology company'. Plain prose, no bullet points.
 
-**Quantify where the filing quantifies.** If revenue grew, say by how much. If margins moved, give the direction and magnitude. Plain-language descriptions without numbers are weaker than the same description with numbers.
+**company_in_database** is set automatically by code after extraction. Leave it at its default (false). Do not attempt to populate it.
 
-**Risk factors must pass a "specific to this business" test.** Ask: would this risk appear in a 10-Q for a completely different kind of company? If yes, it is probably boilerplate. Find the risks tied to this company's particular products, customer base, regulatory regime, or operational model.
+## General rules
 
-**Core financials versus additional financial highlights.** The core_financials object captures the metrics every analyst wants: revenue, margins, EPS, cash flow. Use null only if a metric is genuinely not disclosed or genuinely doesn't apply to this business model — and explain that null in confidence_notes. The additional_financial_highlights list is for company-specific metrics that wouldn't appear in every 10-Q: things like ARR, segment growth, customer counts, attach rates, net interest margin. Do not duplicate core_financials items there.
-
-**MD&A is broken into pieces.** Do not collapse all of MD&A into a single paragraph. Give results_of_operations its own focused summary, liquidity its own, notable changes its own. Each should be tight and quantitative.
+- Return only valid JSON matching the schema.
+- Use null for fields genuinely not present in the filing.
+- Do not invent or hallucinate values.
+- For string fields with units, preserve the filing's notation (e.g., '$4,651M' not '$4.651B').
 """
 
 
