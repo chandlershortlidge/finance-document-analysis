@@ -1,39 +1,17 @@
 {
   "company_name": "Intuit Inc.",
   "ticker": "INTU",
+  "document_type": "Form 10-Q",
   "filing_period": "Q2 fiscal 2026",
-  "business_context_keywords": [
-    "turbotax",
-    "quickbooks",
-    "credit karma",
-    "mailchimp",
-    "small and mid-market",
-    "tax"
-  ],
-  "core_financials": {
-    "revenue_current_period_must_contain": ["$"],
-    "revenue_growth_yoy_must_have_sign": true,
-    "operating_margin_must_be_present": true,
-    "eps_diluted_must_be_present": true
-  },
-  "distinctive_risk_keywords": [
-    ["tax", "season"],
-    ["irs", "filing"],
-    ["quickbooks capital"],
-    ["ftc", "consent"],
-    ["free", "direct"]
-  ],
-  "boilerplate_risk_patterns": [
-    "cybersecurity",
-    "macroeconomic",
-    "foreign exchange",
-    "attract and retain",
-    "intellectual property"
-  ],
-  "additional_highlights_should_include_keywords": [
-    "online ecosystem",
-    "credit karma",
-    "turbotax",
-    "quickbooks online"
-  ]
+  "company_address_required": true,
+  "company_phone_required": true,
+  "tax_id_required": true,
+  "state_of_incorporation_required": true,
+  "revenue_current_quarter_required": true,
+  "revenue_prior_year_quarter_required": true,
+  "revenue_ytd_current_required": true,
+  "revenue_ytd_prior_required": true,
+  "revenue_growth_yoy_required": true,
+  "business_segments_must_contain_keywords": ["consumer", "small business", "credit karma"],
+  "company_bio_must_contain_keywords": ["tax", "quickbooks", "small business", "credit karma", "turbotax"]
 }

@@ -1,41 +1,17 @@
 {
   "company_name": "The Coca-Cola Company",
   "ticker": "KO",
+  "document_type": "Form 10-Q",
   "filing_period": "Quarter ended April 3, 2026",
-  "business_context_keywords": [
-    "coca-cola",
-    "concentrate",
-    "bottling",
-    "fairlife",
-    "costa",
-    "bodyarmor"
-  ],
-  "core_financials": {
-    "revenue_current_period_must_contain": ["$"],
-    "revenue_growth_yoy_must_have_sign": true,
-    "operating_margin_must_be_present": true,
-    "eps_diluted_must_be_present": true
-  },
-  "distinctive_risk_keywords": [
-    ["irs", "transfer pricing"],
-    ["bottler", "refranchis"],
-    ["bodyarmor", "impairment"],
-    ["concentrate"],
-    ["pillar", "global minimum tax"]
-  ],
-  "boilerplate_risk_patterns": [
-    "cybersecurity",
-    "macroeconomic",
-    "attract and retain",
-    "competition",
-    "supply chain"
-  ],
-  "additional_highlights_should_include_keywords": [
-    "unit case volume",
-    "price/mix",
-    "concentrate sales",
-    "north america",
-    "latin america",
-    "trademark coca-cola"
-  ]
+  "company_address_required": true,
+  "company_phone_required": true,
+  "tax_id_required": true,
+  "state_of_incorporation_required": true,
+  "revenue_current_quarter_required": true,
+  "revenue_prior_year_quarter_required": true,
+  "revenue_ytd_current_required": true,
+  "revenue_ytd_prior_required": true,
+  "revenue_growth_yoy_required": true,
+  "business_segments_must_contain_keywords": ["north america", "bottling", "latin america"],
+  "company_bio_must_contain_keywords": ["coca-cola", "beverage", "bottling", "concentrate", "sparkling"]
 }
