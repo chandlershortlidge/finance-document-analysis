@@ -161,3 +161,90 @@ Tradeoff: CLI invocation differs from plan text. Plan says
 `uv run extract <pdf>` via the script entry.
 Revisit if: Switching to a non-package single-file layout (would also require dropping
 the build-system).
+
+---
+
+# v1-invoice (2026-05-18) — Demo schema refresh
+
+## 2026-05-18 — v1-invoice: replaced schema with demo-focused fields
+Reason: The v0 schema was analyst-shaped (distinctiveness eval, MD&A breakdown, risk
+factors). The demo audience is non-technical and the demo story is "watch this turn a
+PDF into a CSV row." Narrative fields don't serve that story. v1-invoice strips the
+schema down to identity + segments + revenue + bio.
+Tradeoff: Lose the boilerplate-detection and distinctiveness measurement story that
+made v0 interesting as engineering. v0 remains in git history.
+Revisit if: A future audience wants the analyst-style depth.
+
+## 2026-05-18 — Single CSV, semicolon-separated segments
+Reason: One file is easier to demo than three. A semicolon-separated string in the
+business_segments column preserves the data in a single cell without making the viewer
+open multiple files.
+Tradeoff: Can't sort or filter by segment.
+Revisit if: Demo audience asks to slice by segment.
+
+## 2026-05-18 — Revenue is the only headline financial metric
+Reason: Non-finance audience doesn't need EPS or margins to understand the system.
+Revenue across four periods plus growth percentage already tells the time-series story.
+Tradeoff: A finance-savvy viewer might want more.
+Revisit if: A future demo asks for fuller financial coverage.
+
+## 2026-05-18 — Eval simplified to presence checks
+Reason: The interesting eval design (boilerplate penalty, distinctiveness scoring) was
+tied to fields we're no longer extracting. With the new schema, presence is the right
+question — did the fields populate correctly?
+Tradeoff: Less interesting eval methodology. The v0 eval design is preserved in git
+history.
+Revisit if: Returning to narrative-content extraction.
+
+## 2026-05-18 — Company bio at 150-250 words
+Reason: With business_context and MD&A breakdown removed, the bio is the only context
+the CSV gives a reader about what the company actually does. 2-3 sentences (v0's
+business_context length) would be too thin for that role.
+Tradeoff: One long-text column in the CSV.
+Revisit if: Bio length causes display problems in the demo.
+
+## 2026-05-18 — Bumped extract-all cooldown 75s → 200s
+Reason: A single ~75k input-token filing leaves the 30k tokens/min rolling window
+below water for ~150s. 75s was a v0 empirical value that just barely worked; the v1
+re-extraction pass hit a 429 on the second filing. 200s leaves margin and still keeps
+a 3-filing run under 8 min wall time.
+Tradeoff: ~6 minutes of total cooldown across 3 filings.
+Revisit if: Rate-limit tier changes or per-call token budget changes materially.
+
+---
+
+# Findings (v1-invoice eval, 2026-05-18)
+
+## Headline numbers
+- 3 filings × 30 possible points = 90 max
+- First (and only) eval pass: 86/90 (96%) — INTU 93%, KO 100%, NOW 93%
+- Total API spend across the v1 re-extraction: $0.53 — INTU $0.24, KO $0.16, NOW $0.12
+- Wall time: ~7 minutes (3 calls + 2 × 200s cooldowns)
+
+## What scored
+- All 4 identity fields (company_name, ticker, document_type, filing_period) exact-matched on 2 of 3 filings.
+- All 4 contact fields (address, phone, tax_id, state_of_incorporation) populated on all 3.
+- All 5 revenue fields (current Q, prior-year Q, current YTD, prior YTD, YoY growth) populated on all 3.
+- Both keyword checks (business_segments + company_bio) scored 2/2 on 2 of 3 filings.
+- Bios landed in 197-205 word range against the 150-250 target.
+
+## What didn't
+- **INTU filing_period** — model returned "Quarter ended January 31, 2026" instead of
+  the truth file's "Q2 fiscal 2026". Both are valid per the schema description; this is
+  truth-file rigidity, not extraction failure. Easy fix: relax to substring match on
+  "january 31, 2026" or list both forms in the truth file.
+- **NOW business_segments** — ServiceNow formally operates as a single operating segment
+  with revenue disaggregated by Subscription and Professional services. The model
+  correctly returned `[]` per the schema description ("Empty list if reported as a single
+  segment"). The keyword check then scored 0/2. Truth-file expectation was wrong; the
+  model was right.
+
+Net read: the schema + prompt do what the demo needs. The two losses are both about
+the eval expecting something the schema didn't promise.
+
+## Things to revisit
+- Add 2-3 more filings to the CSV so the demo shows more than three rows.
+- Demonstrate `company_in_database` flipping to true by extracting a second filing from
+  one of the same companies.
+- Reconsider whether `business_segments` keyword check should fall back to a "single
+  segment is acceptable" branch when the truth file flags it.

@@ -1,20 +1,18 @@
-# 10-Q Extraction MVP
+# 10-Q Extraction (v1-invoice)
 
-Extracts structured business intelligence from SEC 10-Q quarterly filings using Claude,
-with explicit checks for distinctiveness rather than just well-formatted output.
+Turns SEC 10-Q quarterly filings into a single CSV row per filing — identity,
+contact, segments, revenue across four periods, and a short company bio.
 
 ## What it does
 
 Reads a 10-Q PDF, calls Claude with a strict Pydantic schema, returns validated JSON
-covering company identity, business context, core financials (revenue, margins, EPS,
-cash flow), company-specific financial highlights, distinctive risk factors, and a
-structured MD&A summary. Tracks token cost per extraction.
+covering company identity (name, ticker, address, tax ID, incorporation state), document
+type and period, business segments, revenue across four periods with YoY growth, a
+database-presence flag, and a company bio. Exports all extractions to a single CSV for
+spreadsheet use.
 
-The schema and prompt explicitly push the model away from boilerplate. The eval harness
-penalizes generic risk factors and rewards extraction that captures what makes this
-specific company distinctive — not "this is a SaaS company that faces competition", but
-"ServiceNow has a single federal channel partner representing 30% of A/R and an active
-DOJ investigation tied to the Army CIO hiring."
+The v0 analyst-shaped schema (distinctiveness checks, boilerplate penalty, MD&A
+breakdown) is preserved in git history. See `DECISIONS.md` for why v1 strips it down.
 
 ## Architecture
 
@@ -45,36 +43,45 @@ Default model is `claude-sonnet-4-6`. Override via the `MODEL_NAME` env var.
 uv run python -m finance_document_analysis.extractor extract data/raw/<filing>.pdf
 
 # Extract all filings in data/raw/ (skips any with existing _result.json,
-# sleeps 75s between calls to respect 30k ITPM rate limit)
+# sleeps 200s between calls to clear the 30k ITPM rolling window after a
+# ~75k-token filing)
 uv run python -m finance_document_analysis.extractor extract-all
 
 # Run eval against ground truth files in data/eval/
 uv run python -m finance_document_analysis.extractor eval
+
+# Export all *_result.json in data/outputs/ to a single CSV (1 row per filing,
+# 17 columns; business_segments joined with semicolons)
+uv run python -m finance_document_analysis.extractor export-csv
 ```
 
 The `extract` shell shortcut also works thanks to `pyproject.toml`'s `[project.scripts]`:
-`uv run extract extract-all` / `uv run extract eval`.
+`uv run extract extract-all` / `uv run extract eval` / `uv run extract export-csv`.
 
 ## Results
 
-Tested on 3 filings spanning tech, SaaS, and CPG:
+Tested on 3 filings spanning tech, SaaS, and CPG (v1-invoice schema):
 
 | Filing | Score | Pct | Cost |
 |---|---|---|---|
-| Intuit Q2 FY2026 | 26/28 | 93% | $0.27 |
-| Coca-Cola Q1 2026 | 26/28 | 93% | $0.19 |
-| ServiceNow Q3 2025 | 26/28 | 93% | $0.15 |
-| **Overall** | **78/84** | **93%** | **$0.61** |
+| Intuit Q2 FY2026 | 28/30 | 93% | $0.24 |
+| Coca-Cola Q1 2026 | 30/30 | 100% | $0.16 |
+| ServiceNow Q3 2025 | 28/30 | 93% | $0.12 |
+| **Overall** | **86/90** | **96%** | **$0.53** |
 
-The model passes `business_context` 6/6 keywords on every doc and gets 12/15 distinctive
-risk-factor groups at 2/2. Lost points come from genuine model gaps (KO never surfaced
-Pillar 2 / global minimum tax; NOW swapped self-hosted-revenue-mix for FX hedging
-between runs — temperature variability) and one boilerplate-vocabulary penalty on INTU
-that's arguably fair (model used "macroeconomic" inside an otherwise-INTU-specific
-QuickBooks Capital lending risk).
+Two lost points, both expected:
+- **INTU `filing_period`** — model returned the literal cover-page form
+  "Quarter ended January 31, 2026" instead of "Q2 fiscal 2026". Truth-file rigidity,
+  not an extraction bug.
+- **NOW `business_segments`** — ServiceNow formally operates as a single segment, so
+  the model returned `[]`. The schema description (`"Empty list if reported as a single
+  segment"`) is doing what it says.
 
-See `DECISIONS.md` for the full Findings section, including which first-pass losses
-were truth-file looseness (4 of 13) vs real model failures (3 of 13).
+All revenue fields (4 periods + YoY) populated correctly on all 3 filings. All identity
+and contact fields (address, phone, EIN, state of incorporation) extracted from cover
+pages. Bios all landed in the 197-205 word range. See `DECISIONS.md` for the v0 Findings
+section, preserved for context on the distinctiveness/boilerplate methodology that v1
+dropped.
 
 ## Limitations
 
@@ -84,21 +91,18 @@ were truth-file looseness (4 of 13) vs real model failures (3 of 13).
 - **No section-aware chunking** — the whole document goes in one call. Truncation kicks
   in at 300k chars (~75k tokens); the largest test filing (INTU at 284k chars) fit
   without truncation but a long 10-K-style document would lose the back end.
-- **`top_risk_factors` capped at 5** — when the model has 7-10 distinctive risks to
-  choose from, the "5th" risk varies across runs. A filing-by-filing eval can punish
-  the model for picking a different valid risk than the truth file expected.
-- **Substring-based eval** — distinctive-risk scoring uses keyword groups; the
-  boilerplate penalty fires on any substring presence. Both miss the difference between
-  "this risk IS generic" and "this risk USES a generic word inside an otherwise specific
-  point". An LLM-as-judge would catch the nuance.
+- **Single-segment filings score 0/2 on `business_segments`** — companies that report
+  as a single operating segment (like ServiceNow) return `[]`, which fails the
+  keyword check. Working as designed for the schema, but visible in the eval as a
+  permanent -2.
+- **Filing-period normalization is the model's choice** — the schema accepts either
+  "Q2 fiscal 2026" or "Quarter ended January 31, 2026" as valid; the eval scores
+  exact/substring match, so a truth file written one way can mark the other 0.
 - **Pricing constants are approximate** ($3 / $15 per Mtok). For ballpark cost tracking
   only, not billing-grade.
-- **`confidence_notes` are model-reported and not independently verified.** The model
-  was honest in our test runs (flagged calculated-vs-disclosed margins, missing
-  prior-quarter data) but a less-aligned model could under-report uncertainty.
-- **Rate limiting** — at the 30k input-tokens-per-minute tier, single large filings
-  (INTU was 79k tokens) can clear the per-minute budget alone. The CLI sleeps 75s
-  between consecutive `extract-all` calls to compensate.
+- **Rate limiting** — at the 30k input-tokens-per-minute tier, a single ~75k-token
+  filing leaves the rolling window below water for ~150s. The CLI sleeps 200s between
+  consecutive `extract-all` calls to compensate.
 
 ## Decisions
 

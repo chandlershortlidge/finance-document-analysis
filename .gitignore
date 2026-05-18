@@ -4,5 +4,6 @@ __pycache__/
 *.pyc
 data/raw/
 data/outputs/
+data/outputs_v0_backup/
 .DS_Store
 *.egg-info/
