@@ -293,6 +293,24 @@ def get_doc_id(pdf_path: Path) -> str:
     return pdf_path.stem
 
 
+def check_company_in_database(ticker: str | None, doc_id: str, output_dir: Path = OUTPUT_DIR) -> bool:
+    """Return True if other *_result.json files in output_dir share this ticker."""
+    if not ticker:
+        return False
+    ticker_upper = ticker.upper()
+    for result_path in output_dir.glob("*_result.json"):
+        if result_path.stem.replace("_result", "") == doc_id:
+            continue
+        try:
+            data = json.loads(result_path.read_text())
+            other_ticker = (data.get("ticker") or "").upper()
+            if other_ticker == ticker_upper:
+                return True
+        except (json.JSONDecodeError, OSError):
+            continue
+    return False
+
+
 def run_extract_one(pdf_path: Path) -> None:
     console.print(f"\n[bold]Extracting:[/bold] {pdf_path.name}")
 
@@ -300,9 +318,10 @@ def run_extract_one(pdf_path: Path) -> None:
     console.print(f"  Loaded {len(text):,} chars")
 
     result, cost_info = extract(text)
+    doc_id = get_doc_id(pdf_path)
+    result.company_in_database = check_company_in_database(result.ticker, doc_id)
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    doc_id = get_doc_id(pdf_path)
     result_path = OUTPUT_DIR / f"{doc_id}_result.json"
     cost_path = OUTPUT_DIR / f"{doc_id}_cost.json"
 
@@ -315,6 +334,7 @@ def run_extract_one(pdf_path: Path) -> None:
         f"[green]Segments:[/green] {len(result.business_segments)} ({', '.join(result.business_segments[:3])}{'...' if len(result.business_segments) > 3 else ''})\n"
         f"[green]Revenue (current Q):[/green] {result.revenue_current_quarter or 'n/a'}\n"
         f"[green]Bio length:[/green] {len(result.company_bio.split())} words\n"
+        f"[green]In database:[/green] {result.company_in_database}\n"
         f"[green]Cost:[/green] ${cost_info['estimated_cost_usd']:.4f} "
         f"({cost_info['input_tokens']:,} in / {cost_info['output_tokens']:,} out)",
         title=doc_id,
