@@ -30,9 +30,10 @@ RAW_DIR = Path("data/raw")
 OUTPUT_DIR = Path("data/outputs")
 EVAL_DIR = Path("data/eval")
 
-# Sleep between consecutive extract calls so a single 50-80k-token filing
+# Sleep between consecutive extract calls so a single ~75k-token filing
 # doesn't push the rolling 30k-tokens/min ITPM limit on the next call.
-RATE_LIMIT_COOLDOWN_S = 75
+# Math: 75k tokens consumed needs ~150s of refill at 30k/min to clear; use 200 for margin.
+RATE_LIMIT_COOLDOWN_S = 200
 
 # Pricing (USD per million tokens) — verify against current Anthropic pricing
 PRICE_INPUT_PER_MTOK = 3.00
