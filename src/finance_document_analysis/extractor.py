@@ -367,140 +367,86 @@ def run_extract_all() -> None:
 
 
 def score_document(doc_id: str, truth: dict, result: dict) -> tuple[int, int]:
-    """Score a single document on a 0/1/2 rubric per field.
-
-    Mirrors the LangSmith correctness rubric pattern from the capstone, but
-    adds checks for distinctiveness (business_context keywords) and boilerplate
-    penalties (risk factors flagged as generic)."""
+    """Presence-based eval. Each required field scores 2 if populated correctly,
+    1 if partial, 0 if missing or wrong."""
     console.print(f"\n[bold]Scoring {doc_id}[/bold]")
     table = Table()
-    table.add_column("Check")
+    table.add_column("Field")
     table.add_column("Score")
     table.add_column("Notes")
 
     score = 0
     possible = 0
 
-    # 1. Identity fields
-    for field in ["company_name", "ticker", "filing_period"]:
+    # Identity exact-or-substring match
+    for field in ["company_name", "ticker", "document_type", "filing_period"]:
         if field not in truth:
             continue
         possible += 2
         truth_val = (truth[field] or "").strip().lower()
-        result_val = (result.get(field) or "").strip().lower()
+        result_val = (str(result.get(field) or "")).strip().lower()
         if not truth_val:
             continue
         if truth_val == result_val:
             field_score = 2
-            note = "exact match"
+            note = "exact"
         elif truth_val in result_val or result_val in truth_val:
             field_score = 1
-            note = "partial match"
+            note = "partial"
         else:
             field_score = 0
             note = f"expected '{truth_val}', got '{result_val}'"
         score += field_score
         table.add_row(field, str(field_score), note)
 
-    # 2. Business context — must reference company-specific keywords
-    if "business_context_keywords" in truth:
+    # Contact / identity presence (just check they extracted, not exact match)
+    for field in ["company_address", "company_phone", "tax_id", "state_of_incorporation"]:
+        if not truth.get(f"{field}_required", False):
+            continue
         possible += 2
-        context_text = (result.get("business_context") or "").lower()
-        matched = [kw for kw in truth["business_context_keywords"] if kw.lower() in context_text]
-        if len(matched) >= 2:
-            ctx_score = 2
-            note = f"matched {len(matched)} keywords: {matched}"
-        elif len(matched) == 1:
-            ctx_score = 1
-            note = f"matched 1 keyword: {matched}"
-        else:
-            ctx_score = 0
-            note = f"matched 0 keywords from {truth['business_context_keywords']}"
-        score += ctx_score
-        table.add_row("business_context", str(ctx_score), note)
+        val = result.get(field)
+        score += 2 if val else 0
+        table.add_row(field, "2" if val else "0", "present" if val else "missing")
 
-    # 3. Core financials presence
-    core = result.get("core_financials") or {}
-    cf_truth = truth.get("core_financials", {})
-    for key, requirement in cf_truth.items():
-        if key.endswith("_must_be_present"):
-            field = key.removesuffix("_must_be_present")
-            possible += 2
-            val = core.get(field)
-            if val:
-                cf_score = 2
-                note = f"present: {val}"
-            else:
-                cf_score = 0
-                note = "missing"
-            score += cf_score
-            table.add_row(f"core.{field}", str(cf_score), note)
-        elif key.endswith("_must_contain"):
-            field = key.removesuffix("_must_contain")
-            possible += 2
-            val = (core.get(field) or "").lower()
-            required = [r.lower() for r in requirement]
-            matched = [r for r in required if r in val]
-            if len(matched) == len(required):
-                cf_score = 2
-            elif matched:
-                cf_score = 1
-            else:
-                cf_score = 0
-            score += cf_score
-            table.add_row(f"core.{field}", str(cf_score), f"matched {matched}/{required}")
-        elif key.endswith("_must_have_sign"):
-            field = key.removesuffix("_must_have_sign")
-            possible += 2
-            val = (core.get(field) or "")
-            has_sign = "+" in val or "-" in val or "increase" in val.lower() or "decrease" in val.lower()
-            cf_score = 2 if has_sign else 0
-            score += cf_score
-            table.add_row(f"core.{field}", str(cf_score), f"signed direction: {has_sign}")
-
-    # 4. Distinctive risk factors
-    if "distinctive_risk_keywords" in truth:
-        risks = [r.lower() for r in result.get("top_risk_factors", [])]
-        for keyword_group in truth["distinctive_risk_keywords"]:
-            possible += 2
-            group_lower = [k.lower() for k in keyword_group]
-            best = 0
-            for risk in risks:
-                matches = sum(1 for k in group_lower if k in risk)
-                if matches == len(group_lower):
-                    best = 2
-                    break
-                elif matches >= 1:
-                    best = max(best, 1)
-            score += best
-            table.add_row(f"risk_distinct[{'+'.join(keyword_group)}]", str(best), "")
-
-    # 5. Boilerplate penalty
-    if "boilerplate_risk_patterns" in truth:
-        risks = [r.lower() for r in result.get("top_risk_factors", [])]
-        boilerplate_hits = 0
-        for pattern in truth["boilerplate_risk_patterns"]:
-            for risk in risks:
-                if pattern.lower() in risk:
-                    boilerplate_hits += 1
-                    break
-        # penalty: lose 1 point per boilerplate hit, up to 3 points
-        penalty = min(boilerplate_hits, 3)
-        if penalty > 0:
-            score -= penalty
-            table.add_row("[red]boilerplate_penalty[/red]", f"-{penalty}", f"{boilerplate_hits} boilerplate risks detected")
-
-    # 6. Additional highlights specificity
-    if "additional_highlights_should_include_keywords" in truth:
+    # Revenue fields presence
+    for field in ["revenue_current_quarter", "revenue_prior_year_quarter", "revenue_ytd_current", "revenue_ytd_prior", "revenue_growth_yoy"]:
+        if not truth.get(f"{field}_required", False):
+            continue
         possible += 2
-        highlights_text = " ".join(result.get("additional_financial_highlights", [])).lower()
-        matched = [kw for kw in truth["additional_highlights_should_include_keywords"] if kw.lower() in highlights_text]
+        val = result.get(field)
+        score += 2 if val else 0
+        table.add_row(field, "2" if val else "0", f"present: {val}" if val else "missing")
+
+    # Business segments keyword check
+    if "business_segments_must_contain_keywords" in truth:
+        possible += 2
+        segments_text = " ".join(result.get("business_segments", [])).lower()
+        matched = [kw for kw in truth["business_segments_must_contain_keywords"] if kw.lower() in segments_text]
         if matched:
-            hl_score = 2 if len(matched) >= 2 else 1
+            seg_score = 2
+            note = f"matched: {matched}"
         else:
-            hl_score = 0
-        score += hl_score
-        table.add_row("additional_highlights", str(hl_score), f"matched: {matched}")
+            seg_score = 0
+            note = f"no match in {result.get('business_segments', [])}"
+        score += seg_score
+        table.add_row("business_segments", str(seg_score), note)
+
+    # Company bio: keyword check + length sanity
+    if "company_bio_must_contain_keywords" in truth:
+        possible += 2
+        bio = (result.get("company_bio") or "").lower()
+        word_count = len(bio.split())
+        matched = [kw for kw in truth["company_bio_must_contain_keywords"] if kw.lower() in bio]
+        keywords_ok = len(matched) >= 2
+        length_ok = 100 <= word_count <= 300
+        if keywords_ok and length_ok:
+            bio_score = 2
+        elif keywords_ok or length_ok:
+            bio_score = 1
+        else:
+            bio_score = 0
+        score += bio_score
+        table.add_row("company_bio", str(bio_score), f"length {word_count}, matched {matched}")
 
     console.print(table)
     return score, possible
