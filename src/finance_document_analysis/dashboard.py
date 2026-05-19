@@ -85,12 +85,108 @@ def render_sidebar() -> str:
     return view
 
 
+def _parse_revenue_to_millions(value: str | None) -> float | None:
+    """Convert strings like '$4,651M', '$4.65B', '$3,407 million' to millions."""
+    if not value:
+        return None
+    s = value.strip().replace("$", "").replace(",", "")
+    s_lower = s.lower()
+    multiplier = 1.0
+    if "billion" in s_lower:
+        multiplier = 1000.0
+        s = s_lower.replace("billion", "")
+    elif "million" in s_lower:
+        s = s_lower.replace("million", "")
+    elif s.endswith(("B", "b")):
+        multiplier = 1000.0
+        s = s[:-1]
+    elif s.endswith(("M", "m")):
+        s = s[:-1]
+    try:
+        return float(s.strip()) * multiplier
+    except ValueError:
+        return None
+
+
+def _labeled(label: str, value: str | None) -> None:
+    """Render a label + value pair using markdown."""
+    st.markdown(f"**{label}**  \n{value if value else '_—_'}")
+
+
 def render_detail_card(filing: dict) -> None:
-    """Phase 3 will fill this in. For now, show the raw JSON as a peek."""
-    st.subheader(f"{filing.get('company_name', 'Unknown')} — {filing.get('filing_period', 'Unknown period')}")
-    st.caption("Detail card coming in Phase 3.")
-    with st.expander("Raw JSON (placeholder)"):
-        st.json(filing)
+    company = filing.get("company_name") or "Unknown"
+    period = filing.get("filing_period") or "Unknown period"
+    st.subheader(f"{company} — {period}")
+
+    # 1. Identity section — 3 columns
+    col_a, col_b, col_c = st.columns(3)
+    with col_a:
+        _labeled("Company name", filing.get("company_name"))
+        _labeled("Ticker", filing.get("ticker"))
+        _labeled("Document type", filing.get("document_type"))
+    with col_b:
+        _labeled("Filing period", filing.get("filing_period"))
+        _labeled("Filing date", filing.get("filing_date"))
+        _labeled("State of incorporation", filing.get("state_of_incorporation"))
+    with col_c:
+        _labeled("Address", filing.get("company_address"))
+        _labeled("Phone", filing.get("company_phone"))
+        _labeled("Tax ID (EIN)", filing.get("tax_id"))
+
+    st.divider()
+
+    # 2. Revenue chart + YoY metric
+    st.markdown("### Revenue")
+    revenue_fields = [
+        ("Current Q", filing.get("revenue_current_quarter")),
+        ("Prior Year Q", filing.get("revenue_prior_year_quarter")),
+        ("Current YTD", filing.get("revenue_ytd_current")),
+        ("Prior YTD", filing.get("revenue_ytd_prior")),
+    ]
+    parsed = [(label, raw, _parse_revenue_to_millions(raw)) for label, raw in revenue_fields]
+    chartable = [(label, val) for label, _raw, val in parsed if val is not None]
+
+    chart_col, metric_col = st.columns([2, 1])
+    with chart_col:
+        if len(chartable) == len(parsed):
+            chart_df = pd.DataFrame(
+                {"Revenue ($M)": [val for _label, val in chartable]},
+                index=[label for label, _val in chartable],
+            )
+            st.bar_chart(chart_df, width="stretch")
+        else:
+            st.caption("Revenue values couldn't be parsed for charting; showing raw text.")
+            for label, raw, _val in parsed:
+                _labeled(label, raw)
+    with metric_col:
+        st.metric(
+            label="Current quarter",
+            value=filing.get("revenue_current_quarter") or "—",
+            delta=filing.get("revenue_growth_yoy") or None,
+        )
+        if any(val is None for _label, _raw, val in parsed):
+            st.caption("Chart units: millions. Some values fell back to text.")
+        else:
+            st.caption("Chart units: millions.")
+
+    st.divider()
+
+    # 3. Business context
+    segments = filing.get("business_segments") or []
+    if segments:
+        st.markdown("### Business segments")
+        st.markdown("\n".join(f"- {s}" for s in segments))
+    else:
+        st.markdown("### Business segments")
+        st.caption("This filing reports as a single operating segment.")
+
+    bio = filing.get("company_bio") or ""
+    if bio:
+        with st.expander("Company description", expanded=False):
+            st.write(bio)
+
+    if filing.get("company_in_database"):
+        st.info("Other filings from this company exist in the database.")
 
 
 def render_browse() -> None:
@@ -99,7 +195,7 @@ def render_browse() -> None:
         st.title("Browse Extractions")
         st.caption("Read-only view of all filings extracted to data/outputs/.")
     with header_right:
-        if st.button("Refresh", use_container_width=True):
+        if st.button("Refresh", width="stretch"):
             load_filings.clear()
             st.rerun()
 
@@ -114,7 +210,7 @@ def render_browse() -> None:
     st.dataframe(
         df,
         hide_index=True,
-        use_container_width=True,
+        width="stretch",
         column_config={
             "Company": st.column_config.TextColumn("Company", width="medium"),
             "Ticker": st.column_config.TextColumn("Ticker", width="small"),
