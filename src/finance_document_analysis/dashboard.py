@@ -8,12 +8,21 @@ Run: uv run streamlit run src/finance_document_analysis/dashboard.py
 from __future__ import annotations
 
 import json
+import re
+import tempfile
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-from finance_document_analysis.extractor import OUTPUT_DIR
+from finance_document_analysis.extractor import (
+    OUTPUT_DIR,
+    check_company_in_database,
+    export_to_csv,
+    extract,
+    load_pdf,
+)
 
 SEGMENT_TRUNCATE_CHARS = 40
 
@@ -245,10 +254,115 @@ def render_browse() -> None:
         render_detail_card(selected_filing)
 
 
+_DOC_ID_SANITIZE = re.compile(r"[^a-zA-Z0-9._-]+")
+
+
+def _sanitize_doc_id(name: str) -> str:
+    """Normalize a candidate doc_id: drop extension, replace spaces/special chars."""
+    stem = Path(name).stem
+    sanitized = _DOC_ID_SANITIZE.sub("-", stem).strip("-")
+    return sanitized or "filing"
+
+
+def _resolve_collision(doc_id: str, output_dir: Path) -> tuple[str, bool]:
+    """If doc_id_result.json exists, append a timestamp suffix. Returns (final, collided)."""
+    if not (output_dir / f"{doc_id}_result.json").exists():
+        return doc_id, False
+    suffix = datetime.now().strftime("_%Y%m%dT%H%M%S")
+    return f"{doc_id}{suffix}", True
+
+
+def _run_upload_extraction(uploaded_bytes: bytes, doc_id: str) -> tuple[dict, dict]:
+    """Save PDF -> load text -> extract -> set db flag -> write outputs -> regen CSV.
+
+    Returns (result_dict, cost_info). Raises on failure (caller shows st.error)."""
+    with st.status("Extracting...", expanded=True) as status:
+        st.write("Saving PDF...")
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+            tmp.write(uploaded_bytes)
+            tmp_path = Path(tmp.name)
+
+        try:
+            st.write("Loading text...")
+            text = load_pdf(tmp_path)
+
+            st.write("Calling Claude...")
+            result, cost_info = extract(text)
+
+            st.write("Validating result...")
+            result.company_in_database = check_company_in_database(result.ticker, doc_id)
+
+            st.write("Writing outputs...")
+            OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+            result_path = OUTPUT_DIR / f"{doc_id}_result.json"
+            cost_path = OUTPUT_DIR / f"{doc_id}_cost.json"
+            result_dict = result.model_dump()
+            result_path.write_text(json.dumps(result_dict, indent=2))
+            cost_path.write_text(json.dumps(cost_info, indent=2))
+            export_to_csv()
+
+            status.update(label="Done!", state="complete")
+        finally:
+            tmp_path.unlink(missing_ok=True)
+
+    result_dict["doc_id"] = doc_id
+    return result_dict, cost_info
+
+
 def render_upload() -> None:
     st.title("Upload New Filing")
     st.caption("Upload a 10-Q PDF; the result is extracted and added to the database.")
-    st.info("Upload view coming in Phase 4.")
+
+    uploaded = st.file_uploader("Choose a PDF", type=["pdf"], accept_multiple_files=False)
+
+    if uploaded is not None:
+        size_kb = len(uploaded.getvalue()) / 1024
+        st.write(f"**{uploaded.name}** — {size_kb:,.0f} KB")
+        default_doc_id = _sanitize_doc_id(uploaded.name)
+    else:
+        default_doc_id = ""
+
+    doc_id_input = st.text_input(
+        "Save as (ticker_period format recommended)",
+        value=default_doc_id,
+        disabled=uploaded is None,
+    )
+
+    run_clicked = st.button(
+        "Run extraction",
+        type="primary",
+        disabled=uploaded is None or not doc_id_input.strip(),
+    )
+
+    if not run_clicked:
+        return
+
+    sanitized = _sanitize_doc_id(doc_id_input)
+    final_doc_id, collided = _resolve_collision(sanitized, OUTPUT_DIR)
+    if collided:
+        st.warning(
+            f"`{sanitized}_result.json` already exists. Saving as `{final_doc_id}` instead."
+        )
+
+    try:
+        result_dict, cost_info = _run_upload_extraction(uploaded.getvalue(), final_doc_id)
+    except Exception as exc:
+        st.error(f"Extraction failed: {exc}")
+        return
+
+    st.success(f"Extraction complete — saved as `{final_doc_id}`.")
+
+    # Cost summary
+    cost_a, cost_b, cost_c = st.columns(3)
+    cost_a.metric("Input tokens", f"{cost_info['input_tokens']:,}")
+    cost_b.metric("Output tokens", f"{cost_info['output_tokens']:,}")
+    cost_c.metric("Cost", f"${cost_info['estimated_cost_usd']:.4f}")
+
+    st.markdown("---")
+    st.markdown("### Extraction result")
+    render_detail_card(result_dict)
+
+    st.caption("Click Refresh in the Browse Extractions view to see this filing in the table.")
 
 
 def main() -> None:
