@@ -309,3 +309,39 @@ fields (revenue, identity, bio source, website) survive slicing cleanly, and
 the per-filing cost drops by more than half. The filing_date hallucination is
 a separate concern about PDF source quality + prompt instructions, not
 something slicing introduced or worsened.
+
+---
+
+## 2026-05-20 — Loosened MD&A / Item 3 separator regex
+Reason: First sliced eval pass (3 truth-matched filings) hit a regression on
+INTU `revenue_growth_yoy` — the YoY growth statement lives later in MD&A than
+the chars 10k-50k fallback covers. Root cause: Intuit's heading uses
+`ITEM 2: Management's...` (colon) and the original anchor required period or
+whitespace, so the real MD&A was missed and the slicer fell back. Patched the
+separator class to `[.:\-\s]+` on both the Item 2 and Item 3 anchors.
+Tradeoff: Slightly looser match; still gated by the literal "Management's
+Discussion and Analysis" / "Quantitative|Qualitative" tokens.
+Revisit if: A future filing uses a separator outside `.`, `:`, `-`, whitespace.
+
+# Findings (slicing eval, 2026-05-20 rev 2)
+
+## Headline numbers
+- 3 truth-matched filings × 28 possible = 84 max (segments removed → 2 fewer per filing vs v1-invoice's 90)
+- **80/84 (95%)** — INTU 26/28 (93%), KO 26/28 (93%), NOW 28/28 (100%)
+- Total spend across the 3 sliced re-extractions: **$0.22**
+  ($0.09 INTU + $0.07 KO + $0.07 NOW) — 58% cheaper than v1-invoice's $0.53
+
+## Comparison to v1-invoice baseline (full text, 96%)
+- INTU: 28/30 → 26/28. Same `filing_period` loss; slicing did not regress anything else after the colon-separator patch.
+- KO: 30/30 → 26/28. Lost on `company_name` ("Coca Cola Co" vs "The Coca-Cola Company") — truth-file strictness. Other fields unchanged.
+- NOW: 28/30 → 28/28. Recovered the 2 points formerly lost on `business_segments` (field removed; check disabled).
+
+Net: 3 percentage-point drop on the headline number, but the only real
+regression introduced by slicing is the KO `company_name` formatting diff.
+The rest of the move is mechanical (lower possible-total after dropping
+segments) or pre-existing (filing_period truth-file rigidity).
+
+## What held up
+- Every revenue field (4 quarters + YoY growth) populated on all 3 filings.
+- Every identity + contact field present on all 3.
+- Bios in 196-219 word range vs 150-250 target.

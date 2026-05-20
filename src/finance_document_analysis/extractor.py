@@ -151,13 +151,16 @@ INCOME_STMT_CHARS = 3_000
 SLICED_SANITY_FLOOR = 15_000  # below this, slicing probably regressed; fall back
 
 _MDA_START_RE = re.compile(
-    # Handles both straight and curly apostrophes in "Management's"
-    r"Item\s+2\.?\s+Management[’']?s?\s+Discussion\s+and\s+Analysis",
+    # Separator between "2" and "Management" varies: period (NVDA), colon
+    # (Intuit), dash (Intuit alt), or plain whitespace. Apostrophe in
+    # "Management's" can be straight or curly.
+    r"Item\s+2[.:\-\s]+Management[’']?s?\s+Discussion\s+and\s+Analysis",
     re.IGNORECASE,
 )
 _ITEM3_RE = re.compile(
-    # Some filings invert the order ("Qualitative and Quantitative")
-    r"Item\s+3\.?\s+(?:Quantitative|Qualitative)",
+    # Same separator variants; some filings invert the words
+    # ("Qualitative and Quantitative" in ServiceNow).
+    r"Item\s+3[.:\-\s]+(?:Quantitative|Qualitative)",
     re.IGNORECASE,
 )
 _INCOME_STMT_RE = re.compile(
