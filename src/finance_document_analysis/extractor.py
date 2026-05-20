@@ -268,6 +268,8 @@ def extract(filing_text: str) -> tuple[ExtractionResult, dict]:
     total_input_tokens = 0
     total_output_tokens = 0
 
+    started = time.perf_counter()
+
     # First attempt
     response_text, usage = call_claude(client, user_prompt)
     total_input_tokens += usage["input_tokens"]
@@ -298,6 +300,8 @@ def extract(filing_text: str) -> tuple[ExtractionResult, dict]:
                 company_bio=f"Extraction failed after retry: {e2}. Raw response: {response_text[:500]}",
             )
 
+    elapsed_seconds = time.perf_counter() - started
+
     cost_usd = (
         total_input_tokens * PRICE_INPUT_PER_MTOK / 1_000_000
         + total_output_tokens * PRICE_OUTPUT_PER_MTOK / 1_000_000
@@ -307,6 +311,7 @@ def extract(filing_text: str) -> tuple[ExtractionResult, dict]:
         "input_tokens": total_input_tokens,
         "output_tokens": total_output_tokens,
         "estimated_cost_usd": round(cost_usd, 4),
+        "elapsed_seconds": round(elapsed_seconds, 2),
         "model": MODEL_NAME,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }

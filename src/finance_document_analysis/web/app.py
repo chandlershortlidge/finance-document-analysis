@@ -122,6 +122,34 @@ def format_period(raw: str) -> str:
     return s
 
 
+def _load_cost_info(doc_id: str | None, output_dir: Path = OUTPUT_DIR) -> dict:
+    if not doc_id:
+        return {}
+    path = output_dir / f"{doc_id}_cost.json"
+    try:
+        return json.loads(path.read_text())
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def _format_cost(value: object) -> str:
+    if value is None:
+        return "—"
+    try:
+        return f"${float(value):.2f}"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _format_speed(value: object) -> str:
+    if value is None:
+        return "—"
+    try:
+        return f"{float(value):.1f}s"
+    except (TypeError, ValueError):
+        return "—"
+
+
 def _upload_datetime(doc_id: str | None, output_dir: Path = OUTPUT_DIR) -> datetime | None:
     if not doc_id:
         return None
@@ -255,6 +283,15 @@ def _build_company_context(ticker: str, filings: list[dict]) -> dict:
 
     company_name = latest["raw"].get("company_name") if latest else ticker.upper()
 
+    stats_rows = []
+    for item in desc:
+        cost_info = _load_cost_info(item["doc_id"])
+        stats_rows.append({
+            "cost_display": _format_cost(cost_info.get("estimated_cost_usd")),
+            "speed_display": _format_speed(cost_info.get("elapsed_seconds")),
+            "period_formatted": item["period_formatted"],
+        })
+
     return {
         "ticker": ticker.upper(),
         "company_name": company_name,
@@ -267,6 +304,7 @@ def _build_company_context(ticker: str, filings: list[dict]) -> dict:
         "rows": desc,
         "bars": bars,
         "y_labels": [_format_millions(v) for v in y_labels],
+        "stats_rows": stats_rows,
     }
 
 
@@ -389,6 +427,26 @@ async def upload(request: Request, file: UploadFile) -> Response:
         )
 
     return RedirectResponse(url=f"/company/{ticker.lower()}", status_code=303)
+
+
+@app.post("/api/delete/{doc_id}")
+def delete_filing(doc_id: str) -> Response:
+    result_path = OUTPUT_DIR / f"{doc_id}_result.json"
+
+    ticker = ""
+    try:
+        data = json.loads(result_path.read_text())
+        ticker = (data.get("ticker") or "").strip().upper()
+    except (json.JSONDecodeError, OSError):
+        pass
+
+    result_path.unlink(missing_ok=True)
+    (OUTPUT_DIR / f"{doc_id}_cost.json").unlink(missing_ok=True)
+    export_to_csv()
+
+    if ticker and _load_filings_for_ticker(ticker):
+        return RedirectResponse(url=f"/company/{ticker.lower()}", status_code=303)
+    return RedirectResponse(url="/", status_code=303)
 
 
 @app.get("/api/export/all.csv")

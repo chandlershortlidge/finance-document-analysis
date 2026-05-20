@@ -371,6 +371,35 @@ a.btn-primary {
   background: #d5e6f6;
 }
 
+.action-cell {
+  width: 30px;
+  text-align: right;
+  padding-right: 6px !important;
+}
+
+.delete-form {
+  display: inline;
+  margin: 0;
+}
+
+.trash-btn {
+  background: transparent;
+  border: 0;
+  padding: 4px;
+  cursor: pointer;
+  color: #888780;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  line-height: 0;
+}
+
+.trash-btn:hover {
+  color: #a32d2d;
+  background: #f5e7e6;
+}
+
 /* Empty state */
 .empty-card .company-name {
   margin-top: 8px;
