@@ -108,6 +108,36 @@ def _format_cost(value: object) -> str:
         return "—"
 
 
+def _bare_domain(url: str | None) -> str | None:
+    if not url:
+        return None
+    s = url.strip()
+    if "://" in s:
+        s = s.split("://", 1)[1]
+    s = s.split("/", 1)[0]
+    if s.lower().startswith("www."):
+        s = s[4:]
+    return s or None
+
+
+def _link_href(url: str | None) -> str | None:
+    if not url:
+        return None
+    s = url.strip()
+    if not s.lower().startswith(("http://", "https://")):
+        s = "https://" + s
+    return s
+
+
+def _bio_preview(bio: str | None, word_count: int = 20) -> str:
+    if not bio:
+        return ""
+    words = bio.split()
+    if len(words) <= word_count:
+        return bio
+    return " ".join(words[:word_count])
+
+
 def _format_speed(value: object) -> str:
     if value is None:
         return "—"
@@ -248,6 +278,23 @@ def _build_company_context(ticker: str, filings: list[dict]) -> dict:
 
     company_name = latest["raw"].get("company_name") if latest else ticker.upper()
 
+    latest_raw = latest["raw"] if latest else {}
+    website_url = latest_raw.get("website")
+    bio_full = latest_raw.get("company_bio") or ""
+    bio_words = bio_full.split()
+    bio_truncated = len(bio_words) > 20
+    about = {
+        "address": latest_raw.get("company_address") or "—",
+        "phone": latest_raw.get("company_phone") or "—",
+        "tax_id": latest_raw.get("tax_id") or "—",
+        "incorporation": latest_raw.get("state_of_incorporation") or "—",
+        "website_domain": _bare_domain(website_url),
+        "website_href": _link_href(website_url),
+        "bio_full": bio_full,
+        "bio_preview": _bio_preview(bio_full, 20),
+        "bio_truncated": bio_truncated,
+    }
+
     stats_rows = []
     for item in desc:
         cost_info = _load_cost_info(item["doc_id"])
@@ -269,6 +316,7 @@ def _build_company_context(ticker: str, filings: list[dict]) -> dict:
         "bars": bars,
         "y_labels": [_format_millions(v) for v in y_labels],
         "stats_rows": stats_rows,
+        "about": about,
     }
 
 

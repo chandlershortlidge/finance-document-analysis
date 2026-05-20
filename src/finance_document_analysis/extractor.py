@@ -71,6 +71,10 @@ class ExtractionResult(BaseModel):
         default=None,
         description="State or jurisdiction of incorporation as listed on the cover page (e.g., 'Delaware')."
     )
+    website: str | None = Field(
+        default=None,
+        description="Company website URL from the 10-Q cover page or first few pages. Return None if not explicitly stated."
+    )
 
     # Revenue (the only financial metric, four periods + growth)
     revenue_current_quarter: str | None = Field(
@@ -496,7 +500,7 @@ def run_eval() -> None:
 
 CSV_COLUMNS = [
     "company_name", "ticker", "document_type", "filing_period", "filing_date",
-    "company_address", "company_phone", "tax_id", "state_of_incorporation",
+    "company_address", "company_phone", "tax_id", "state_of_incorporation", "website",
     "revenue_current_quarter", "revenue_prior_year_quarter",
     "revenue_ytd_current", "revenue_ytd_prior", "revenue_growth_yoy",
     "company_bio",

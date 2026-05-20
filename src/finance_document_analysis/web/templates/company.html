@@ -52,6 +52,52 @@
         </div>
       </section>
 
+      <section class="card about-card">
+        <div class="card-title">About</div>
+        <div class="about-grid">
+          <div class="about-item">
+            <div class="about-label">Address</div>
+            <div class="about-value">{{ about.address }}</div>
+          </div>
+          <div class="about-item">
+            <div class="about-label">Phone</div>
+            <div class="about-value">{{ about.phone }}</div>
+          </div>
+          <div class="about-item">
+            <div class="about-label">Tax ID</div>
+            <div class="about-value">{{ about.tax_id }}</div>
+          </div>
+          <div class="about-item">
+            <div class="about-label">Incorporated</div>
+            <div class="about-value">{{ about.incorporation }}</div>
+          </div>
+          {% if about.website_domain %}
+            <div class="about-item">
+              <div class="about-label">Website</div>
+              <div class="about-value">
+                <a class="about-link" href="{{ about.website_href }}" target="_blank" rel="noopener">
+                  {{ about.website_domain }} <span class="about-link-arrow" aria-hidden="true">↗</span>
+                </a>
+              </div>
+            </div>
+          {% endif %}
+        </div>
+
+        {% if about.bio_full %}
+          <div class="about-divider"></div>
+          {% if about.bio_truncated %}
+            <details class="bio-details">
+              <summary class="bio-summary">
+                <span class="bio-collapsed">{{ about.bio_preview }}… <span class="bio-toggle">Show more</span></span>
+                <span class="bio-expanded">{{ about.bio_full }} <span class="bio-toggle">Show less</span></span>
+              </summary>
+            </details>
+          {% else %}
+            <p class="bio-body">{{ about.bio_full }}</p>
+          {% endif %}
+        {% endif %}
+      </section>
+
       <section class="metrics">
         <div class="card metric">
           <div class="metric-label">Revenue</div>
