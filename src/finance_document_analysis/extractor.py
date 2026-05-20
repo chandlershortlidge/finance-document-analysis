@@ -9,6 +9,7 @@ import argparse
 from pathlib import Path
 from datetime import datetime, timezone
 
+import anthropic
 from anthropic import Anthropic
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -196,8 +197,16 @@ Return a JSON object matching this schema exactly:
 Return only the JSON object."""
 
 
+RATE_LIMIT_MAX_RETRIES = 3
+RATE_LIMIT_BACKOFFS = (60.0, 120.0, 240.0)  # fallback when retry-after header is missing
+
+
 def call_claude(client: Anthropic, user_prompt: str, retry_context: str | None = None) -> tuple[str, dict]:
-    """Make a single Claude API call. Returns (response_text, usage_dict)."""
+    """Make a single Claude API call. Returns (response_text, usage_dict).
+
+    On 429 rate-limit errors, waits out the limit (server's retry-after header
+    when present, else exponential backoff) and retries up to RATE_LIMIT_MAX_RETRIES times.
+    """
     messages = [{"role": "user", "content": user_prompt}]
     if retry_context:
         messages.append({
@@ -205,12 +214,30 @@ def call_claude(client: Anthropic, user_prompt: str, retry_context: str | None =
             "content": f"Your previous response failed validation with this error:\n\n{retry_context}\n\nReturn a corrected JSON object that validates against the schema. Return only the JSON object."
         })
 
-    response = client.messages.create(
-        model=MODEL_NAME,
-        max_tokens=MAX_TOKENS,
-        system=SYSTEM_PROMPT,
-        messages=messages,
-    )
+    for attempt in range(RATE_LIMIT_MAX_RETRIES + 1):
+        try:
+            response = client.messages.create(
+                model=MODEL_NAME,
+                max_tokens=MAX_TOKENS,
+                system=SYSTEM_PROMPT,
+                messages=messages,
+            )
+            break
+        except anthropic.RateLimitError as e:
+            if attempt == RATE_LIMIT_MAX_RETRIES:
+                raise
+            sleep_s = RATE_LIMIT_BACKOFFS[min(attempt, len(RATE_LIMIT_BACKOFFS) - 1)]
+            try:
+                header_val = e.response.headers.get("retry-after")
+                if header_val:
+                    sleep_s = max(sleep_s, float(header_val))
+            except (AttributeError, TypeError, ValueError):
+                pass
+            console.print(
+                f"[yellow]Rate limited (429); sleeping {sleep_s:.0f}s before retry "
+                f"{attempt + 1}/{RATE_LIMIT_MAX_RETRIES}[/yellow]"
+            )
+            time.sleep(sleep_s)
 
     text = response.content[0].text
     usage = {
