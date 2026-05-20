@@ -1,0 +1,529 @@
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, "Noto Sans", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #1a1a1a;
+  background: #f5f4ef;
+}
+
+a {
+  color: #185FA5;
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+/* Top bar */
+.topbar {
+  background: #ffffff;
+  border-bottom: 1px solid #e5e3dc;
+}
+
+.topbar-inner {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.brand {
+  font-weight: 600;
+  font-size: 15px;
+  color: #1a1a1a;
+}
+
+.topnav {
+  display: flex;
+  gap: 18px;
+  flex: 1;
+}
+
+.topnav a {
+  color: #5f5e5a;
+  font-size: 13px;
+}
+
+.topnav a.active {
+  color: #1a1a1a;
+  font-weight: 500;
+}
+
+.avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #1D9E75;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  letter-spacing: 0.5px;
+}
+
+/* Page layout */
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card {
+  background: #ffffff;
+  border: 1px solid #e5e3dc;
+  border-radius: 8px;
+  padding: 20px;
+}
+
+.card-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: #5f5e5a;
+  margin-bottom: 14px;
+  text-transform: none;
+}
+
+/* Header card */
+.breadcrumb {
+  font-size: 12px;
+  color: #888780;
+  margin-bottom: 10px;
+}
+
+.breadcrumb a {
+  color: #5f5e5a;
+}
+
+.breadcrumb .sep {
+  margin: 0 6px;
+  color: #b9b7af;
+}
+
+.breadcrumb .current {
+  color: #1a1a1a;
+}
+
+.header-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.header-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.company-name {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0;
+  color: #1a1a1a;
+}
+
+.ticker-pill {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  color: #185FA5;
+  background: #E6F1FB;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.header-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.btn {
+  display: inline-block;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: #1a1a1a;
+  background: #f1efe8;
+  border: 1px solid #e5e3dc;
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+a.btn {
+  color: #1a1a1a;
+}
+
+.btn:hover {
+  background: #e9e7e0;
+  text-decoration: none;
+}
+
+.btn-primary {
+  background: #1a1a1a;
+  color: #ffffff;
+  border-color: #1a1a1a;
+  font-weight: 600;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+
+a.btn-primary {
+  color: #ffffff;
+}
+
+.btn-primary:hover {
+  background: #2a2a2a;
+}
+
+.summary-line {
+  margin: 12px 0 0;
+  color: #5f5e5a;
+  font-size: 13px;
+}
+
+.muted {
+  color: #5f5e5a;
+}
+
+/* Metric cards */
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.metric {
+  padding: 14px 16px;
+}
+
+.metric-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: #888780;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 6px;
+}
+
+.metric-value {
+  font-size: 20px;
+  font-weight: 500;
+  color: #1a1a1a;
+}
+
+.metric-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #1D9E75;
+}
+
+.metric-caption {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #888780;
+}
+
+/* Chart */
+.chart {
+  display: flex;
+  gap: 14px;
+}
+
+.y-axis {
+  width: 52px;
+  height: 150px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #888780;
+  text-align: right;
+}
+
+.y-label {
+  line-height: 1;
+}
+
+.chart-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.bars {
+  height: 150px;
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  border-left: 1px solid #e5e3dc;
+  padding: 0 8px;
+}
+
+.bar-col {
+  flex: 0 0 48px;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.bar {
+  width: 100%;
+  background: #1D9E75;
+  border-radius: 3px 3px 0 0;
+  min-height: 2px;
+}
+
+.x-labels {
+  display: flex;
+  gap: 14px;
+  padding: 6px 8px 0 9px;
+}
+
+.x-label {
+  flex: 0 0 48px;
+  text-align: center;
+  font-size: 11px;
+  color: #5f5e5a;
+}
+
+/* Table */
+.filings {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.filings thead th {
+  text-align: left;
+  font-weight: 500;
+  color: #888780;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #e5e3dc;
+}
+
+.filings thead th.num {
+  text-align: right;
+}
+
+.filings tbody td {
+  padding: 10px;
+  border-bottom: 1px solid #f1efe8;
+  color: #1a1a1a;
+  vertical-align: middle;
+}
+
+.filings tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.filings td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.type-pill {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 500;
+  color: #5f5e5a;
+  background: #f1efe8;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.source-link {
+  display: inline-block;
+  font-size: 12px;
+  color: #185FA5;
+  background: #E6F1FB;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.source-link:hover {
+  text-decoration: none;
+  background: #d5e6f6;
+}
+
+/* Empty state */
+.empty-card .company-name {
+  margin-top: 8px;
+  margin-bottom: 6px;
+}
+
+/* Home: drop zone */
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 180px;
+  border: 2px dashed #d2d0c6;
+  border-radius: 8px;
+  background: #f5f4ef;
+  color: #5f5e5a;
+  text-align: center;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.dropzone:hover {
+  background: #f1efe8;
+  border-color: #1D9E75;
+}
+
+.dropzone.drag {
+  background: #E6F1FB;
+  border-color: #1D9E75;
+  color: #185FA5;
+}
+
+.dropzone-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: #1a1a1a;
+}
+
+.dropzone-sub {
+  font-size: 12px;
+  color: #888780;
+}
+
+/* Home: companies list header */
+.list-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.list-header .card-title {
+  margin-bottom: 0;
+}
+
+.export-link {
+  font-size: 12px;
+  color: #185FA5;
+  background: #E6F1FB;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.export-link:hover {
+  background: #d5e6f6;
+  text-decoration: none;
+}
+
+.row-link {
+  cursor: pointer;
+}
+
+.row-link:hover td {
+  background: #fafaf6;
+}
+
+/* Extracting overlay */
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(245, 244, 239, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+
+.overlay[hidden] {
+  display: none;
+}
+
+.overlay-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 32px 40px;
+  background: #ffffff;
+  border: 1px solid #e5e3dc;
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.06);
+}
+
+.overlay-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: #1a1a1a;
+}
+
+.overlay-sub {
+  font-size: 13px;
+  color: #5f5e5a;
+}
+
+.spinner {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 3px solid #e5e3dc;
+  border-top-color: #1D9E75;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Page-wide drop hint (company page) */
+.drop-hint {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: rgba(29, 158, 117, 0.08);
+  border: 3px dashed #1D9E75;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 40;
+}
+
+.drop-hint[hidden] {
+  display: none;
+}
+
+.drop-hint-inner {
+  background: #ffffff;
+  border: 1px solid #1D9E75;
+  border-radius: 8px;
+  padding: 14px 22px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #185FA5;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.05);
+}

@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>{% if empty %}{{ ticker }} — no filings{% else %}{{ company_name }} ({{ ticker }}){% endif %} · Catalog</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">Catalog</div>
+      <nav class="topnav">
+        <a href="/" class="active">Companies</a>
+        <a href="#">Filings</a>
+        <a href="#">Settings</a>
+      </nav>
+      <div class="avatar" aria-hidden="true">CS</div>
+    </div>
+  </header>
+
+  <main class="page">
+    {% if empty %}
+      <section class="card empty-card">
+        <div class="breadcrumb">
+          <a href="/">Companies</a>
+          <span class="sep">/</span>
+          <span class="current">{{ ticker }}</span>
+        </div>
+        <h1 class="company-name">No filings found</h1>
+        <p class="muted">
+          We don't have any extracted filings for <span class="ticker-pill">{{ ticker }}</span> yet.
+          Upload a 10-Q through the dashboard to populate this page.
+        </p>
+      </section>
+    {% else %}
+      <section class="card header-card">
+        <div class="breadcrumb">
+          <a href="/">Companies</a>
+          <span class="sep">/</span>
+          <span class="current">{{ ticker }}</span>
+        </div>
+        <div class="header-row">
+          <div class="header-title">
+            <h1 class="company-name">{{ company_name }}</h1>
+            <span class="ticker-pill">{{ ticker }}</span>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn btn-primary" id="upload-btn">Upload PDF</button>
+            <a class="btn" href="/api/export/company/{{ ticker | lower }}.csv">Export CSV</a>
+          </div>
+        </div>
+        <p class="summary-line">
+          {{ filing_count }} quarterly filing{{ '' if filing_count == 1 else 's' }}
+          {% if first_period_formatted %}since {{ first_period_formatted }}{% endif %}
+          &middot; Last uploaded {{ last_uploaded_display }}
+        </p>
+      </section>
+
+      <section class="metrics">
+        <div class="card metric">
+          <div class="metric-label">Revenue</div>
+          <div class="metric-value">{{ revenue_sum_display }}</div>
+          <div class="metric-caption">Across {{ filing_count }} filing{{ '' if filing_count == 1 else 's' }}</div>
+        </div>
+        <div class="card metric">
+          <div class="metric-label">Latest quarter</div>
+          <div class="metric-value">{{ latest_revenue_display }}</div>
+          {% if latest_growth %}
+            <div class="metric-sub">{{ latest_growth }} YoY</div>
+          {% endif %}
+        </div>
+        <div class="card metric">
+          <div class="metric-label">Filings</div>
+          <div class="metric-value">{{ filing_count }}</div>
+        </div>
+        <div class="card metric">
+          <div class="metric-label">Last uploaded</div>
+          <div class="metric-value">{{ last_uploaded_display }}</div>
+        </div>
+      </section>
+
+      <section class="card chart-card">
+        <div class="card-title">Revenue over time</div>
+        <div class="chart">
+          <div class="y-axis">
+            {% for label in y_labels %}
+              <div class="y-label">{{ label }}</div>
+            {% endfor %}
+          </div>
+          <div class="chart-body">
+            <div class="bars">
+              {% for bar in bars %}
+                <div class="bar-col">
+                  <div class="bar"
+                       style="height: {{ '%.2f'|format(bar.pct) }}%;"
+                       title="{{ bar.revenue_display }}"></div>
+                </div>
+              {% endfor %}
+            </div>
+            <div class="x-labels">
+              {% for bar in bars %}
+                <div class="x-label">{{ bar.label }}</div>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card table-card">
+        <div class="card-title">Filings</div>
+        <table class="filings">
+          <thead>
+            <tr>
+              <th>Period</th>
+              <th>Type</th>
+              <th>Upload Date</th>
+              <th class="num">Revenue</th>
+              <th>Source</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              <tr>
+                <td>{{ row.period_formatted }}</td>
+                <td><span class="type-pill">{{ row.doc_type }}</span></td>
+                <td>{{ row.upload_date_display }}</td>
+                <td class="num">{{ row.revenue_display }}</td>
+                <td>
+                  <a href="/sources/{{ row.doc_id }}.pdf"
+                     class="source-link"
+                     target="_blank"
+                     rel="noopener">Source PDF</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </section>
+    {% endif %}
+  </main>
+
+  <form id="upload-form" action="/upload" method="post" enctype="multipart/form-data" hidden>
+    <input type="file" id="pdf-input" name="file" accept="application/pdf,.pdf" />
+  </form>
+
+  <div id="overlay" class="overlay" hidden>
+    <div class="overlay-inner">
+      <div class="spinner" aria-hidden="true"></div>
+      <div class="overlay-title">Extracting…</div>
+      <div class="overlay-sub">This takes about 30 seconds.</div>
+    </div>
+  </div>
+
+  <div id="drop-hint" class="drop-hint" hidden>
+    <div class="drop-hint-inner">Drop the PDF to upload</div>
+  </div>
+
+  <script>
+    (function () {
+      const form = document.getElementById('upload-form');
+      const input = document.getElementById('pdf-input');
+      const overlay = document.getElementById('overlay');
+      const dropHint = document.getElementById('drop-hint');
+      const uploadBtn = document.getElementById('upload-btn');
+
+      function submitForm() {
+        if (!input.files || input.files.length === 0) return;
+        const file = input.files[0];
+        if (!file.name.toLowerCase().endsWith('.pdf')) return;
+        overlay.hidden = false;
+        form.submit();
+      }
+
+      if (uploadBtn) {
+        uploadBtn.addEventListener('click', () => input.click());
+      }
+      input.addEventListener('change', submitForm);
+
+      let dragDepth = 0;
+      window.addEventListener('dragenter', e => {
+        e.preventDefault();
+        dragDepth++;
+        dropHint.hidden = false;
+      });
+      window.addEventListener('dragover', e => {
+        e.preventDefault();
+      });
+      window.addEventListener('dragleave', e => {
+        e.preventDefault();
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) dropHint.hidden = true;
+      });
+      window.addEventListener('drop', e => {
+        e.preventDefault();
+        dragDepth = 0;
+        dropHint.hidden = true;
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (!files || files.length === 0) return;
+        input.files = files;
+        submitForm();
+      });
+    })();
+  </script>
+</body>
+</html>

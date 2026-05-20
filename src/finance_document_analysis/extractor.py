@@ -490,41 +490,56 @@ def run_eval() -> None:
     console.print(f"\n[bold]Overall: {total_score}/{total_possible} ({overall_pct:.0f}%)[/bold]")
 
 
-def export_to_csv(output_dir: Path = OUTPUT_DIR) -> Path | None:
-    """Read all *_result.json files in output_dir and write a single CSV.
+CSV_COLUMNS = [
+    "company_name", "ticker", "document_type", "filing_period", "filing_date",
+    "company_address", "company_phone", "tax_id", "state_of_incorporation",
+    "business_segments",
+    "revenue_current_quarter", "revenue_prior_year_quarter",
+    "revenue_ytd_current", "revenue_ytd_prior", "revenue_growth_yoy",
+    "company_in_database",
+    "company_bio",
+]
 
-    One row per filing, columns in display order (identity left, financials right,
-    bio last). business_segments joined as a semicolon-separated string."""
-    import csv as csv_module
 
+def iter_csv_rows(output_dir: Path = OUTPUT_DIR, ticker: str | None = None) -> list[dict]:
+    """Read every *_result.json, optionally filter by ticker, and prep rows for CSV.
+
+    business_segments is joined as a semicolon-separated string; other fields pass through."""
+    needle = ticker.strip().upper() if ticker else None
     rows = []
     for result_path in sorted(output_dir.glob("*_result.json")):
-        data = json.loads(result_path.read_text())
+        try:
+            data = json.loads(result_path.read_text())
+        except (json.JSONDecodeError, OSError):
+            continue
+        if needle is not None and (data.get("ticker") or "").upper() != needle:
+            continue
         segments = data.get("business_segments") or []
         data["business_segments"] = "; ".join(segments)
         rows.append(data)
+    return rows
 
-    if not rows:
-        console.print("[red]No result files found to export[/red]")
-        return None
 
-    columns = [
-        "company_name", "ticker", "document_type", "filing_period", "filing_date",
-        "company_address", "company_phone", "tax_id", "state_of_incorporation",
-        "business_segments",
-        "revenue_current_quarter", "revenue_prior_year_quarter",
-        "revenue_ytd_current", "revenue_ytd_prior", "revenue_growth_yoy",
-        "company_in_database",
-        "company_bio",
-    ]
+def write_csv(rows: list[dict], path: Path) -> None:
+    """Write filing rows to path using CSV_COLUMNS."""
+    import csv as csv_module
 
-    csv_path = output_dir / "extractions.csv"
-    with open(csv_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv_module.DictWriter(f, fieldnames=columns, extrasaction="ignore")
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv_module.DictWriter(f, fieldnames=CSV_COLUMNS, extrasaction="ignore")
         writer.writeheader()
         for row in rows:
             writer.writerow(row)
 
+
+def export_to_csv(output_dir: Path = OUTPUT_DIR) -> Path | None:
+    """Write data/outputs/extractions.csv containing every filing."""
+    rows = iter_csv_rows(output_dir)
+    if not rows:
+        console.print("[red]No result files found to export[/red]")
+        return None
+
+    csv_path = output_dir / "extractions.csv"
+    write_csv(rows, csv_path)
     console.print(f"[green]Wrote {len(rows)} rows to {csv_path}[/green]")
     return csv_path
 

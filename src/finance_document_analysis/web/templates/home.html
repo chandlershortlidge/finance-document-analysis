@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Catalog · 10-Q filings</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">Catalog</div>
+      <nav class="topnav">
+        <a href="/" class="active">Companies</a>
+        <a href="#">Filings</a>
+        <a href="#">Settings</a>
+      </nav>
+      <div class="avatar" aria-hidden="true">CS</div>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="card">
+      <form id="upload-form" action="/upload" method="post" enctype="multipart/form-data">
+        <label class="dropzone" for="pdf-input" id="dropzone">
+          <input type="file" id="pdf-input" name="file" accept="application/pdf,.pdf" hidden />
+          <div class="dropzone-title">Drop a 10-Q PDF here, or click to select</div>
+          <div class="dropzone-sub">Extraction runs synchronously and takes about 30 seconds.</div>
+        </label>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="list-header">
+        <div class="card-title">Companies</div>
+        {% if total_filings %}
+          <a class="export-link" href="/api/export/all.csv">
+            Export all ({{ total_filings }} filing{{ '' if total_filings == 1 else 's' }})
+          </a>
+        {% endif %}
+      </div>
+
+      {% if companies %}
+        <table class="filings">
+          <thead>
+            <tr>
+              <th>Company</th>
+              <th>Ticker</th>
+              <th class="num">Filings</th>
+              <th>Last filed</th>
+              <th class="num">Latest revenue</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in companies %}
+              <tr class="row-link" data-href="/company/{{ c.ticker | lower }}">
+                <td><a href="/company/{{ c.ticker | lower }}">{{ c.company_name }}</a></td>
+                <td><span class="ticker-pill">{{ c.ticker }}</span></td>
+                <td class="num">{{ c.filing_count }}</td>
+                <td>{{ c.last_filed_display }}</td>
+                <td class="num">{{ c.latest_revenue }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p class="muted">
+          No filings yet. Drop a 10-Q PDF above to extract your first one.
+        </p>
+      {% endif %}
+    </section>
+  </main>
+
+  <div id="overlay" class="overlay" hidden>
+    <div class="overlay-inner">
+      <div class="spinner" aria-hidden="true"></div>
+      <div class="overlay-title">Extracting…</div>
+      <div class="overlay-sub">This takes about 30 seconds.</div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const form = document.getElementById('upload-form');
+      const input = document.getElementById('pdf-input');
+      const zone = document.getElementById('dropzone');
+      const overlay = document.getElementById('overlay');
+
+      function submitForm() {
+        if (!input.files || input.files.length === 0) return;
+        overlay.hidden = false;
+        form.submit();
+      }
+
+      input.addEventListener('change', submitForm);
+
+      ['dragenter', 'dragover'].forEach(ev => {
+        zone.addEventListener(ev, e => {
+          e.preventDefault();
+          zone.classList.add('drag');
+        });
+      });
+      ['dragleave', 'drop'].forEach(ev => {
+        zone.addEventListener(ev, e => {
+          e.preventDefault();
+          zone.classList.remove('drag');
+        });
+      });
+      zone.addEventListener('drop', e => {
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (!files || files.length === 0) return;
+        input.files = files;
+        submitForm();
+      });
+
+      document.querySelectorAll('.row-link').forEach(tr => {
+        tr.addEventListener('click', e => {
+          if (e.target.tagName === 'A') return;
+          window.location = tr.dataset.href;
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
