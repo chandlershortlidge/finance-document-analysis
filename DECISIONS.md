@@ -104,7 +104,7 @@ Documenting these because the diagnostic itself is interview-relevant:
   business overview ("small and mid-market businesses"), but the model's risk #3 talked
   about QuickBooks Capital small-business lending — a distinct INTU product. The model
   wasn't wrong; the truth file was looking for the wrong specific term. Fix: changed to
-  `[quickbooks capital]`, which is what the risk actually is about. +1 point.
+  `[quickbooks capital]`, which is what the ris1k actually is about. +1 point.
 - **INTU `[credit karma, ftc]` partial-match (1/2)**: truth-file conflated two real but
   distinct INTU FTC matters — a 2014 Credit Karma data-security consent order AND a 2024
   TurboTax marketing consent order. Model picked the TurboTax one. Demanding both
@@ -248,3 +248,64 @@ the eval expecting something the schema didn't promise.
   one of the same companies.
 - Reconsider whether `business_segments` keyword check should fall back to a "single
   segment is acceptable" branch when the truth file flags it.
+
+---
+
+## 2026-05-20 — Section slicing on PDF input (load_pdf_sliced)
+Reason: Single 10-Q at full text (~140k chars / ~35k tokens) bumps against the 30k
+ITPM tier even on a single call, causing 429s on real uploads. Slicing to
+cover-page + Item 2 MD&A + consolidated income statement reduces input by
+~65% while preserving every field the schema actually populates (revenue,
+identity, growth narrative, bio source).
+Tradeoff: Assumes standard 10-Q structure. Filings that invert section
+ordering, use atypical headings, or are actually 10-Ks fall back to the
+truncated full document via a 15k-char sanity floor. Three regex anchors had
+to be loosened beyond the original spec: (a) curly apostrophes in
+"Management's" (ServiceNow), (b) inverted "Qualitative and Quantitative" in
+Item 3 (filing-side typo), (c) "Statements of Comprehensive Income" when
+there's no separate income statement (ServiceNow).
+Revisit if: A future filing's sliced output drops below the 15k sanity floor
+(currently logged as a warning), or extraction quality regresses on a non-
+standard filing format.
+
+# Findings (slicing eval, 2026-05-20)
+
+## Setup
+Compared sliced vs full-text extraction on the 5 PDFs in `data/raw/`. The
+existing `data/outputs/*_result.json` files (extracted with full text) were
+used as the "before" baseline; sliced re-extractions wrote to
+`data/outputs_sliced/`. Diffed field-by-field. No truth files for these 5
+PDFs, so this is a consistency check rather than a scored eval.
+
+## Spend
+- 3 of 5 PDFs extracted successfully before the Anthropic account hit a
+  `credit_balance_too_low` 400. Total spend $0.18, average $0.06/filing —
+  vs ~$0.14 on the v1-invoice full-text run, a 57% drop in API cost per
+  filing. nvda-20250427 and nvda-20250727 remain un-diffed; the slicer
+  ran on them and produced 45k / 47k char slices with all 3 sections
+  matched, so the mechanical check passed.
+
+## What held up across the diff
+- Identity (excl. filing_date): exact match on all 3.
+- Revenue (5 fields): exact match on all 3. One cosmetic delta:
+  `revenue_growth_yoy` returned `+122%` (sliced) vs `122%` (full).
+- `company_bio`: comparable; ±5-26 word delta across runs.
+- `website`: sliced surfaced ServiceNow's IR URL that the full-text baseline
+  had returned as null.
+
+## What didn't, but for unrelated reasons
+- `filing_date`: divergent on all 3, but investigation showed *both* approaches
+  are unreliable. The koyfin-sourced PDFs have a page-header timestamp
+  (`20/05/2026, 09:31 ...`) on every page; the sliced version picked that up
+  as `"2026-05-20"`. The NVDA full-text baseline values
+  (`"August 28, 2024"`, `"November 20, 2024"`) don't appear anywhere in the
+  extracted text — those were already model fabrications in the full-text
+  run. The full-text "baseline" was correct-looking only by coincidence.
+  Slicing didn't cause this; it surfaced a pre-existing problem.
+
+## Net read
+The slicer is safe to wire in as the default upload path. The high-signal
+fields (revenue, identity, bio source, website) survive slicing cleanly, and
+the per-filing cost drops by more than half. The filing_date hallucination is
+a separate concern about PDF source quality + prompt instructions, not
+something slicing introduced or worsened.

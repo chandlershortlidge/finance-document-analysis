@@ -25,7 +25,7 @@ from finance_document_analysis.extractor import (
     extract,
     format_period,
     iter_csv_rows,
-    load_pdf,
+    load_pdf_sliced,
 )
 
 WEB_DIR = Path(__file__).resolve().parent
@@ -413,7 +413,7 @@ async def upload(request: Request, file: UploadFile) -> Response:
         pdf_path = RAW_DIR / f"{doc_id}.pdf"
         pdf_path.write_bytes(raw_bytes)
 
-        text = load_pdf(pdf_path)
+        text = load_pdf_sliced(pdf_path)
         result, cost_info = extract(text)
         result.company_in_database = check_company_in_database(result.ticker, doc_id)
 

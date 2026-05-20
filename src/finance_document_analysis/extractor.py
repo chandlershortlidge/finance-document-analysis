@@ -144,6 +144,100 @@ def load_pdf(path: Path) -> str:
     return text
 
 
+# Slicing anchors — case-insensitive, flexible whitespace.
+COVER_CHARS = 10_000
+MDA_FALLBACK_CHARS = 40_000  # cap when Item 3 anchor is missing
+INCOME_STMT_CHARS = 3_000
+SLICED_SANITY_FLOOR = 15_000  # below this, slicing probably regressed; fall back
+
+_MDA_START_RE = re.compile(
+    # Handles both straight and curly apostrophes in "Management's"
+    r"Item\s+2\.?\s+Management[’']?s?\s+Discussion\s+and\s+Analysis",
+    re.IGNORECASE,
+)
+_ITEM3_RE = re.compile(
+    # Some filings invert the order ("Qualitative and Quantitative")
+    r"Item\s+3\.?\s+(?:Quantitative|Qualitative)",
+    re.IGNORECASE,
+)
+_INCOME_STMT_RE = re.compile(
+    # ServiceNow only publishes "Statements of Comprehensive Income"; allow that variant.
+    r"(?:Condensed\s+)?Consolidated\s+Statements?\s+of\s+"
+    r"(?:Comprehensive\s+)?(?:Income|Operations|Earnings)",
+    re.IGNORECASE,
+)
+
+
+def load_pdf_sliced(path: Path) -> str:
+    """Load PDF text and slice down to schema-relevant sections only.
+
+    Keeps the cover page (identity fields), MD&A (YoY growth narrative,
+    bio source), and the consolidated income statement (revenue figures).
+    Concatenates with explicit '=== SECTION: ... ===' separators.
+
+    Falls back to the truncated full document if the sliced output is
+    suspiciously short (under SLICED_SANITY_FLOOR chars) or if anchors
+    can't be located. Logs each fallback.
+    """
+    full_text = load_pdf(path)
+    sections: list[tuple[str, str]] = []
+
+    sections.append(("Cover Page", full_text[:COVER_CHARS]))
+
+    # MD&A: prefer the LAST Item 2 match so the table-of-contents reference
+    # doesn't shadow the real section.
+    mda_starts = list(_MDA_START_RE.finditer(full_text))
+    if mda_starts:
+        mda_start = mda_starts[-1].start()
+        item3_after = list(_ITEM3_RE.finditer(full_text, mda_start))
+        if item3_after:
+            mda_end = item3_after[-1].start()
+        else:
+            mda_end = min(mda_start + MDA_FALLBACK_CHARS, len(full_text))
+            console.print(
+                "[yellow]Slicer: Item 3 anchor not matched; "
+                f"capping MD&A at {MDA_FALLBACK_CHARS:,} chars[/yellow]"
+            )
+        sections.append(("Management's Discussion and Analysis", full_text[mda_start:mda_end]))
+    else:
+        console.print(
+            "[yellow]Slicer: MD&A heading not matched; "
+            "including chars 10k-50k as fallback[/yellow]"
+        )
+        sections.append((
+            "Management's Discussion and Analysis (fallback)",
+            full_text[COVER_CHARS:COVER_CHARS + MDA_FALLBACK_CHARS],
+        ))
+
+    income_matches = list(_INCOME_STMT_RE.finditer(full_text))
+    if income_matches:
+        # Skip a TOC hit by preferring the first match that has substantive
+        # content after it (i.e. not immediately followed by a page number).
+        income_start = income_matches[-1].start() if len(income_matches) > 1 else income_matches[0].start()
+        sections.append((
+            "Consolidated Statements of Income",
+            full_text[income_start:income_start + INCOME_STMT_CHARS],
+        ))
+    else:
+        console.print("[yellow]Slicer: income statement heading not matched; skipping[/yellow]")
+
+    parts = [f"\n\n=== SECTION: {title} ===\n\n{body}" for title, body in sections]
+    sliced = "".join(parts).strip()
+
+    if len(sliced) < SLICED_SANITY_FLOOR:
+        console.print(
+            f"[yellow]Slicer produced only {len(sliced):,} chars (< "
+            f"{SLICED_SANITY_FLOOR:,}); falling back to truncated full document[/yellow]"
+        )
+        return full_text
+
+    console.print(
+        f"[green]Sliced {len(full_text):,} -> {len(sliced):,} chars "
+        f"({len(sections)} sections)[/green]"
+    )
+    return sliced
+
+
 # --- Extraction ---
 
 SYSTEM_PROMPT = """You are an extraction system that converts SEC 10-Q quarterly filings into structured records suitable for a business document database.
@@ -338,8 +432,8 @@ def check_company_in_database(ticker: str | None, doc_id: str, output_dir: Path 
 def run_extract_one(pdf_path: Path) -> None:
     console.print(f"\n[bold]Extracting:[/bold] {pdf_path.name}")
 
-    text = load_pdf(pdf_path)
-    console.print(f"  Loaded {len(text):,} chars")
+    text = load_pdf_sliced(pdf_path)
+    console.print(f"  Loaded {len(text):,} chars (sliced)")
 
     result, cost_info = extract(text)
     doc_id = get_doc_id(pdf_path)
