@@ -1,0 +1,53 @@
+<div id="dupe-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="dupe-modal-title">
+  <div class="modal-backdrop"></div>
+  <div class="modal-dialog">
+    <h2 id="dupe-modal-title" class="modal-title">PDF already uploaded</h2>
+    <p class="modal-body">
+      This PDF is already in your library as
+      <strong id="dupe-modal-company">an existing filing</strong>
+      (<span id="dupe-modal-period"></span>, uploaded <span id="dupe-modal-date"></span>).
+      Re-extracting will charge the API again.
+    </p>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="dupe-modal-cancel">Cancel</button>
+      <button type="button" class="btn btn-primary" id="dupe-modal-force">Upload anyway</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    const modal = document.getElementById('dupe-modal');
+    const company = document.getElementById('dupe-modal-company');
+    const period = document.getElementById('dupe-modal-period');
+    const dateEl = document.getElementById('dupe-modal-date');
+    const cancelBtn = document.getElementById('dupe-modal-cancel');
+    const forceBtn = document.getElementById('dupe-modal-force');
+
+    let onForce = null;
+
+    function hide() {
+      modal.hidden = true;
+      onForce = null;
+    }
+
+    window.showDuplicateModal = function (existing, onForceCallback) {
+      company.textContent = existing.company_name || 'an existing filing';
+      period.textContent = existing.period_formatted || '—';
+      dateEl.textContent = existing.upload_date_display || '—';
+      onForce = onForceCallback;
+      modal.hidden = false;
+    };
+
+    cancelBtn.addEventListener('click', hide);
+    forceBtn.addEventListener('click', () => {
+      const cb = onForce;
+      hide();
+      if (cb) cb();
+    });
+    modal.querySelector('.modal-backdrop').addEventListener('click', hide);
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !modal.hidden) hide();
+    });
+  })();
+</script>

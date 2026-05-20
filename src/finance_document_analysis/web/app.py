@@ -4,6 +4,7 @@ Run: uv run web  (http://localhost:8000)
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import math
@@ -11,8 +12,8 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -218,6 +219,47 @@ def _resolve_collision(doc_id: str, output_dir: Path) -> tuple[str, bool]:
     return f"{doc_id}{suffix}", True
 
 
+def _sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _existing_pdf_hashes(
+    raw_dir: Path = RAW_DIR,
+    output_dir: Path = OUTPUT_DIR,
+) -> dict[str, str]:
+    """Return {sha256_hex: doc_id} for PDFs that already have an extraction
+    result on disk. Orphan PDFs in data/raw/ without a corresponding
+    _result.json are ignored, so wiping data/outputs/ resets the dedupe set.
+    """
+    index: dict[str, str] = {}
+    for pdf in raw_dir.glob("*.pdf"):
+        doc_id = pdf.stem
+        if not (output_dir / f"{doc_id}_result.json").exists():
+            continue
+        try:
+            index[_sha256_hex(pdf.read_bytes())] = doc_id
+        except OSError:
+            continue
+    return index
+
+
+def _lookup_existing_filing(doc_id: str, output_dir: Path = OUTPUT_DIR) -> dict | None:
+    """Return the {company_name, ticker, doc_id, period_formatted, upload_date_display}
+    for a given doc_id if its result.json exists; else None."""
+    path = output_dir / f"{doc_id}_result.json"
+    try:
+        data = json.loads(path.read_text())
+    except (json.JSONDecodeError, OSError):
+        return None
+    return {
+        "doc_id": doc_id,
+        "company_name": data.get("company_name") or doc_id,
+        "ticker": (data.get("ticker") or "").upper(),
+        "period_formatted": format_period(data.get("filing_period") or ""),
+        "upload_date_display": _format_upload_dt(_upload_datetime(doc_id, output_dir)),
+    }
+
+
 # ---------- company page context ----------
 
 
@@ -384,7 +426,11 @@ def company_page(request: Request, ticker: str) -> HTMLResponse:
 
 
 @app.post("/upload")
-async def upload(request: Request, file: UploadFile) -> Response:
+async def upload(
+    request: Request,
+    file: UploadFile,
+    force: str | None = Form(default=None),
+) -> Response:
     filename = file.filename or "filing.pdf"
     if not filename.lower().endswith(".pdf"):
         return TEMPLATES.TemplateResponse(
@@ -402,6 +448,21 @@ async def upload(request: Request, file: UploadFile) -> Response:
             {"message": "Uploaded file is empty."},
             status_code=400,
         )
+
+    # Duplicate-content detection: skip extraction entirely if this exact
+    # PDF (by SHA-256 of the uploaded bytes) is already in data/raw/.
+    if not force:
+        upload_hash = _sha256_hex(raw_bytes)
+        existing_doc_id = _existing_pdf_hashes().get(upload_hash)
+        if existing_doc_id:
+            existing = _lookup_existing_filing(existing_doc_id)
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "duplicate": True,
+                    "existing": existing or {"doc_id": existing_doc_id},
+                },
+            )
 
     sanitized = _sanitize_doc_id(filename)
     doc_id, _collided = _resolve_collision(sanitized, OUTPUT_DIR)

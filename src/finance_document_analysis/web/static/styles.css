@@ -619,6 +619,61 @@ a.btn-primary {
   to { transform: rotate(360deg); }
 }
 
+/* Duplicate-upload modal */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.modal[hidden] {
+  display: none;
+}
+
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(26, 26, 26, 0.45);
+}
+
+.modal-dialog {
+  position: relative;
+  background: #ffffff;
+  border: 1px solid #e5e3dc;
+  border-radius: 10px;
+  padding: 24px 24px 20px;
+  max-width: 440px;
+  width: calc(100% - 32px);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.12);
+}
+
+.modal-title {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 600;
+  color: #1a1a1a;
+}
+
+.modal-body {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #5f5e5a;
+}
+
+.modal-body strong {
+  color: #1a1a1a;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* Page-wide drop hint (company page) */
 .drop-hint {
   position: fixed;

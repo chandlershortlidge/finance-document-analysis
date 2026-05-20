@@ -236,26 +236,49 @@
     <div class="drop-hint-inner">Drop the PDF to upload</div>
   </div>
 
+  {% include "_duplicate_modal.html" %}
+
   <script>
     (function () {
-      const form = document.getElementById('upload-form');
       const input = document.getElementById('pdf-input');
       const overlay = document.getElementById('overlay');
       const dropHint = document.getElementById('drop-hint');
       const uploadBtn = document.getElementById('upload-btn');
 
-      function submitForm() {
+      async function submitForm(force) {
         if (!input.files || input.files.length === 0) return;
         const file = input.files[0];
         if (!file.name.toLowerCase().endsWith('.pdf')) return;
         overlay.hidden = false;
-        form.submit();
+        try {
+          const data = new FormData();
+          data.append('file', file);
+          if (force) data.append('force', '1');
+          const res = await fetch('/upload', { method: 'POST', body: data });
+          if (res.status === 409) {
+            overlay.hidden = true;
+            const body = await res.json();
+            window.showDuplicateModal(body.existing, () => submitForm(true));
+            return;
+          }
+          if (res.redirected) {
+            window.location = res.url;
+          } else {
+            const html = await res.text();
+            document.open();
+            document.write(html);
+            document.close();
+          }
+        } catch (e) {
+          overlay.hidden = true;
+          alert('Upload failed: ' + e);
+        }
       }
 
       if (uploadBtn) {
         uploadBtn.addEventListener('click', () => input.click());
       }
-      input.addEventListener('change', submitForm);
+      input.addEventListener('change', () => submitForm(false));
 
       let dragDepth = 0;
       window.addEventListener('dragenter', e => {
@@ -278,7 +301,7 @@
         const files = e.dataTransfer && e.dataTransfer.files;
         if (!files || files.length === 0) return;
         input.files = files;
-        submitForm();
+        submitForm(false);
       });
     })();
   </script>
