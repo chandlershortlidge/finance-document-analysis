@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 import argparse
@@ -69,18 +70,6 @@ class ExtractionResult(BaseModel):
     state_of_incorporation: str | None = Field(
         default=None,
         description="State or jurisdiction of incorporation as listed on the cover page (e.g., 'Delaware')."
-    )
-
-    # Segments
-    business_segments: list[str] = Field(
-        default_factory=list,
-        description=(
-            "Named operating segments the company reports under, verbatim. "
-            "Examples: ['Subscription', 'Professional services'] for ServiceNow; "
-            "['Bottling Investments', 'Concentrate Operations'] for Coca-Cola. "
-            "Empty list if reported as a single segment."
-        ),
-        max_length=10,
     )
 
     # Revenue (the only financial metric, four periods + growth)
@@ -162,8 +151,6 @@ You will receive the full text of a 10-Q. Return a single JSON object matching t
 **Identity and contact fields** are on the cover page (typically pages 1-2). Extract these directly without paraphrasing. Use null only when a field is genuinely missing or illegible.
 
 **document_type** comes from the filing header — typically 'Form 10-Q'.
-
-**business_segments** is the list of named operating segments. Take the names verbatim from the segment information section. Do not invent segments or merge related ones. Empty list if the company reports as a single segment.
 
 **Revenue fields** require finding the income statement, which presents current quarter, prior-year quarter, current YTD, and prior YTD as columns. Extract all four. Use the same units the filing uses (M for millions, B for billions). For revenue_growth_yoy, extract the percentage if the filing states it explicitly (typically in MD&A); do not calculate it from the dollar amounts.
 
@@ -364,7 +351,6 @@ def run_extract_one(pdf_path: Path) -> None:
     console.print(Panel.fit(
         f"[green]Company:[/green] {result.company_name} ({result.ticker or 'no ticker'})\n"
         f"[green]Period:[/green] {result.filing_period}\n"
-        f"[green]Segments:[/green] {len(result.business_segments)} ({', '.join(result.business_segments[:3])}{'...' if len(result.business_segments) > 3 else ''})\n"
         f"[green]Revenue (current Q):[/green] {result.revenue_current_quarter or 'n/a'}\n"
         f"[green]Bio length:[/green] {len(result.company_bio.split())} words\n"
         f"[green]In database:[/green] {result.company_in_database}\n"
@@ -450,20 +436,6 @@ def score_document(doc_id: str, truth: dict, result: dict) -> tuple[int, int]:
         score += 2 if val else 0
         table.add_row(field, "2" if val else "0", f"present: {val}" if val else "missing")
 
-    # Business segments keyword check
-    if "business_segments_must_contain_keywords" in truth:
-        possible += 2
-        segments_text = " ".join(result.get("business_segments", [])).lower()
-        matched = [kw for kw in truth["business_segments_must_contain_keywords"] if kw.lower() in segments_text]
-        if matched:
-            seg_score = 2
-            note = f"matched: {matched}"
-        else:
-            seg_score = 0
-            note = f"no match in {result.get('business_segments', [])}"
-        score += seg_score
-        table.add_row("business_segments", str(seg_score), note)
-
     # Company bio: keyword check + length sanity
     if "company_bio_must_contain_keywords" in truth:
         possible += 2
@@ -525,18 +497,50 @@ def run_eval() -> None:
 CSV_COLUMNS = [
     "company_name", "ticker", "document_type", "filing_period", "filing_date",
     "company_address", "company_phone", "tax_id", "state_of_incorporation",
-    "business_segments",
     "revenue_current_quarter", "revenue_prior_year_quarter",
     "revenue_ytd_current", "revenue_ytd_prior", "revenue_growth_yoy",
-    "company_in_database",
     "company_bio",
 ]
+
+_MONTH_TO_QUARTER = {
+    "january": 1, "february": 1, "march": 1,
+    "april": 2, "may": 2, "june": 2,
+    "july": 3, "august": 3, "september": 3,
+    "october": 4, "november": 4, "december": 4,
+}
+_PERIOD_QUARTER_ENDED = re.compile(
+    r"quarter\s+ended\s+(\w+)\s+\d+\s*,\s*(\d{4})", re.IGNORECASE
+)
+_PERIOD_QUARTER_PREFIX = re.compile(
+    r"Q\s*([1-4])\b.*?(\d{4})", re.IGNORECASE
+)
+
+
+def format_period(raw: str) -> str:
+    """Normalize period strings to 'Q{n} {YYYY}'.
+
+    Handles 'Quarter ended September 30, 2025' and 'Q3 fiscal 2025'; falls
+    back to the raw string when neither pattern matches.
+    """
+    if not raw:
+        return ""
+    s = raw.strip()
+    m = _PERIOD_QUARTER_ENDED.search(s)
+    if m:
+        q = _MONTH_TO_QUARTER.get(m.group(1).lower())
+        if q:
+            return f"Q{q} {m.group(2)}"
+    m = _PERIOD_QUARTER_PREFIX.search(s)
+    if m:
+        return f"Q{m.group(1)} {m.group(2)}"
+    return s
 
 
 def iter_csv_rows(output_dir: Path = OUTPUT_DIR, ticker: str | None = None) -> list[dict]:
     """Read every *_result.json, optionally filter by ticker, and prep rows for CSV.
 
-    business_segments is joined as a semicolon-separated string; other fields pass through."""
+    filing_period is normalized via format_period() to match the front-end
+    display (e.g. 'Q3 2025')."""
     needle = ticker.strip().upper() if ticker else None
     rows = []
     for result_path in sorted(output_dir.glob("*_result.json")):
@@ -546,8 +550,7 @@ def iter_csv_rows(output_dir: Path = OUTPUT_DIR, ticker: str | None = None) -> l
             continue
         if needle is not None and (data.get("ticker") or "").upper() != needle:
             continue
-        segments = data.get("business_segments") or []
-        data["business_segments"] = "; ".join(segments)
+        data["filing_period"] = format_period(data.get("filing_period") or "")
         rows.append(data)
     return rows
 

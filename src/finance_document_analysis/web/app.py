@@ -23,6 +23,7 @@ from finance_document_analysis.extractor import (
     check_company_in_database,
     export_to_csv,
     extract,
+    format_period,
     iter_csv_rows,
     load_pdf,
 )
@@ -86,40 +87,6 @@ def _quarter_label(period_end: date | None) -> str:
         return "—"
     q = (period_end.month - 1) // 3 + 1
     return f"Q{q} {period_end.year % 100:02d}"
-
-
-_MONTH_TO_QUARTER = {
-    "january": 1, "february": 1, "march": 1,
-    "april": 2, "may": 2, "june": 2,
-    "july": 3, "august": 3, "september": 3,
-    "october": 4, "november": 4, "december": 4,
-}
-_PERIOD_QUARTER_ENDED = re.compile(
-    r"quarter\s+ended\s+(\w+)\s+\d+\s*,\s*(\d{4})", re.IGNORECASE
-)
-_PERIOD_QUARTER_PREFIX = re.compile(
-    r"Q\s*([1-4])\b.*?(\d{4})", re.IGNORECASE
-)
-
-
-def format_period(raw: str) -> str:
-    """Normalize period strings to 'Q{n} {YYYY}'.
-
-    Handles 'Quarter ended September 30, 2025' and 'Q3 fiscal 2025'; falls
-    back to the raw string when neither pattern matches.
-    """
-    if not raw:
-        return "—"
-    s = raw.strip()
-    m = _PERIOD_QUARTER_ENDED.search(s)
-    if m:
-        q = _MONTH_TO_QUARTER.get(m.group(1).lower())
-        if q:
-            return f"Q{q} {m.group(2)}"
-    m = _PERIOD_QUARTER_PREFIX.search(s)
-    if m:
-        return f"Q{m.group(1)} {m.group(2)}"
-    return s
 
 
 def _load_cost_info(doc_id: str | None, output_dir: Path = OUTPUT_DIR) -> dict:
@@ -265,8 +232,6 @@ def _build_company_context(ticker: str, filings: list[dict]) -> dict:
     last_uploaded_dt = max(upload_dts) if upload_dts else None
     last_uploaded_display = _format_upload_dt(last_uploaded_dt)
 
-    first_period_formatted = asc[0]["period_formatted"] if asc else None
-
     max_revenue = max(revenues_with_val) if revenues_with_val else 0.0
     y_max = _round_up_15(max_revenue) if max_revenue > 0 else 15.0
     y_labels = [y_max * frac for frac in (1.0, 0.75, 0.5, 0.25, 0.0)]
@@ -296,7 +261,6 @@ def _build_company_context(ticker: str, filings: list[dict]) -> dict:
         "ticker": ticker.upper(),
         "company_name": company_name,
         "filing_count": len(filings),
-        "first_period_formatted": first_period_formatted,
         "last_uploaded_display": last_uploaded_display,
         "revenue_sum_display": _format_millions(revenue_sum),
         "latest_revenue_display": latest["revenue_display"] if latest else "—",

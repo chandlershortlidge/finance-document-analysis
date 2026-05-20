@@ -50,11 +50,6 @@
             <a class="btn" href="/api/export/company/{{ ticker | lower }}.csv">Export CSV</a>
           </div>
         </div>
-        <p class="summary-line">
-          {{ filing_count }} quarterly filing{{ '' if filing_count == 1 else 's' }}
-          {% if first_period_formatted %}since {{ first_period_formatted }}{% endif %}
-          &middot; Last uploaded {{ last_uploaded_display }}
-        </p>
       </section>
 
       <section class="metrics">
